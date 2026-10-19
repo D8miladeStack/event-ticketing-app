@@ -21,7 +21,7 @@ app.get('/api/status', (req, res) => {
     totalCapacity: system.totalCapacity,
     takenSeats: currentTakenSeats,
     availableSeats: system.totalCapacity - currentTakenSeats,
-    bookings: Array.from(system.bookings.entries()), // [ [refCode, bookingObj], ... ]
+    bookings: Array.from(system.bookings.entries()),
     waitlist: system.waitlist
   });
 });
@@ -48,7 +48,22 @@ app.post('/api/cancel', (req, res) => {
   res.json(result);
 });
 
+// Non-mutating function to sort bookings by number of seats
+export function sortBookingsBySeats(bookingsArray, ascending = true) {
+  return [...bookingsArray].sort((a, b) => {
+    return ascending ? a.seats - b.seats : b.seats - a.seats;
+  });
+}
+
+// Non-mutating function to filter bookings by name
+export function filterBookingsByName(bookingsArray, searchName) {
+  return bookingsArray.filter(b => b.userName.toLowerCase().includes(searchName.toLowerCase()));
+}
+
 const PORT = 5000;
-app.listen(PORT, () => {
-  console.log(`🚀 Event Ticketing Backend API running on http://localhost:${PORT}`);
-});
+// Only start the server if this file is run directly (not when imported for tests)
+if (process.env.NODE_ENV !== 'test') {
+  app.listen(PORT, () => {
+    console.log(`🚀 Event Ticketing Backend API running on http://localhost:${PORT}`);
+  });
+}
