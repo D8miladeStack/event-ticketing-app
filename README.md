@@ -24,6 +24,9 @@ event-ticketing-app/
 ├── index.js          # Interactive CLI interface, menu loops, and user prompts
 ├── server.js         # Express API for status, booking, and cancellation
 ├── server.test.js    # Automated unit and HTTP integration tests
+├── src/domain/       # Build 1/2 domain errors, ids, inventory, search, sorting
+├── test/             # Build 1/2 domain regression tests
+├── scripts/          # Domain demo and lookup benchmark
 ├── ticketing-data.json # Local booking and waitlist persistence (ignored)
 ├── ticketing-data.example.json # Sanitized sample data
 ├── package.json      # Project metadata and ES module configuration
@@ -39,6 +42,9 @@ root and `npm install --prefix client` for the frontend.
 - Start the API with `node server.js` (listens on port 5000).
 - Start the frontend with `npm run dev --prefix client`.
 - Run backend tests with `node --test`.
+- Run all tests with `npm test`.
+- Run the domain demonstration with `npm run demo`.
+- Compare map reference lookup with a linear array scan using `npm run benchmark`.
 - Build the frontend with `npm.cmd run build --prefix client` and check it with
   `npm.cmd run lint --prefix client` on Windows.
 
@@ -57,3 +63,16 @@ requires shared storage or write coordination.
 The local `ticketing-data.json` file may contain attendee information and is
 excluded from version control. Use `ticketing-data.example.json` for sanitized
 sample data.
+
+## Build 2 domain rules
+
+The reusable domain modules in `src/domain/` add multi-event inventory,
+ticket-tier booking, publication, pure event search/filtering, and stable
+merge-sort behavior. They are tested with Node's built-in test runner and use
+whole-cent prices. These domain rules do not replace the existing single-event
+Build 1 CLI/API or JSON persistence. The official backlog schedules API
+endpoints for these new stories for Build 4 and corresponding screens for
+Build 6; see [docs/user-stories.md](docs/user-stories.md) for implemented
+acceptance criteria and the explicit S04 assumptions.
+The [AI work log](docs/ai-log.md) records issues caught and corrected during
+implementation.
