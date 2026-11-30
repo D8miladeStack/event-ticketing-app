@@ -42,6 +42,26 @@ export class EventBookingSystem {
   }
 
   bookTicket(userName, requestedSeats) {
+    if (typeof userName !== 'string' || userName.trim() === '') {
+      return {
+        success: false,
+        message: 'A valid username is required.'
+      };
+    }
+
+    if (
+      typeof requestedSeats !== 'number' ||
+      !Number.isSafeInteger(requestedSeats) ||
+      requestedSeats <= 0
+    ) {
+      return {
+        success: false,
+        message: 'Requested seats must be a positive whole number.'
+      };
+    }
+
+    userName = userName.trim();
+
     let currentTotalSeats = 0;
     for (let booking of this.bookings.values()) {
       currentTotalSeats += booking.seats;
@@ -86,8 +106,14 @@ export class EventBookingSystem {
 
     let promotedUser = null;
 
-    if (this.waitlist.length > 0) {
-      const nextInLine = this.waitlist.shift();
+    const availableSeats = this.totalCapacity - Array.from(this.bookings.values())
+      .reduce((total, booking) => total + booking.seats, 0);
+    const nextInLineIndex = this.waitlist.findIndex(
+      (entry) => entry.requestedSeats <= availableSeats
+    );
+
+    if (nextInLineIndex !== -1) {
+      const [nextInLine] = this.waitlist.splice(nextInLineIndex, 1);
       const newRefCode = `REF-${Math.random().toString(36).substring(2, 8).toUpperCase()}`;
       const newBooking = { 
         userName: nextInLine.userName, 

@@ -1,6 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { EventBookingSystem } from './booking.js';
 import { sortBookingsBySeats, filterBookingsByName } from './server.js';
+
+function createSystem(t, capacity) {
+  const dataDirectory = mkdtempSync(join(tmpdir(), 'event-ticketing-test-'));
+  t.after(() => rmSync(dataDirectory, { recursive: true, force: true }));
+  return new EventBookingSystem('Test event', capacity, join(dataDirectory, 'ticketing-data.json'));
+}
 
 test('Seat capacity calculation works correctly', () => {
   const totalCapacity = 50;
@@ -42,4 +52,29 @@ test('Filtering bookings by attendee name does not mutate original array', () =>
   assert.strictEqual(filtered.length, 1);
   assert.strictEqual(filtered[0].userName, 'John');
   assert.strictEqual(originalBookings.length, 3, 'Original array length should remain unchanged');
+});
+
+test('Booking rejects invalid attendee names and seat counts', (t) => {
+  const system = createSystem(t, 10);
+
+  assert.strictEqual(system.bookTicket('', 1).success, false);
+  assert.strictEqual(system.bookTicket('Attendee', 0).success, false);
+  assert.strictEqual(system.bookTicket('Attendee', 1.5).success, false);
+  assert.strictEqual(system.bookTicket('Attendee', Number.MAX_SAFE_INTEGER + 1).success, false);
+  assert.strictEqual(system.bookTicket(' Attendee ', 2).booking.userName, 'Attendee');
+});
+
+test('Cancellation promotes the first waitlisted booking that fits available capacity', (t) => {
+  const system = createSystem(t, 4);
+  const largeBooking = system.bookTicket('Large attendee', 3);
+  const smallBooking = system.bookTicket('Small attendee', 1);
+  system.bookTicket('Waitlisted for three', 3);
+  system.bookTicket('Waitlisted for one', 1);
+
+  const result = system.cancelTicket(smallBooking.referenceCode);
+
+  assert.strictEqual(result.success, true);
+  assert.strictEqual(result.promotedUser.booking.userName, 'Waitlisted for one');
+  assert.deepStrictEqual(system.waitlist.map((entry) => entry.userName), ['Waitlisted for three']);
+  assert.strictEqual(system.bookings.get(largeBooking.referenceCode).seats, 3);
 });
