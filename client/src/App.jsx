@@ -58,7 +58,10 @@ function App() {
         setUserName('');
         setSeats(1);
       } else {
-        setMessage({ type: 'warning', text: data.message });
+        setMessage({
+          type: data.code === 'PERSISTENCE_FAILURE' ? 'error' : 'warning',
+          text: data.message
+        });
       }
       fetchStatus();
     } catch {

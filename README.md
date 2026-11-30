@@ -22,4 +22,38 @@ This application manages seat allocations, enforces venue capacity limits, gener
 event-ticketing-app/
 ├── booking.js        # Core domain logic (EventBookingSystem class, Maps, waitlist)
 ├── index.js          # Interactive CLI interface, menu loops, and user prompts
-└── package.json      # Project metadata and ES module configuration
+├── server.js         # Express API for status, booking, and cancellation
+├── server.test.js    # Automated unit and HTTP integration tests
+├── ticketing-data.json # Local booking and waitlist persistence (ignored)
+├── ticketing-data.example.json # Sanitized sample data
+├── package.json      # Project metadata and ES module configuration
+└── client/           # React and Vite frontend
+```
+
+## Running Build 1
+
+Install the root and client dependencies with `npm install` in the repository
+root and `npm install --prefix client` for the frontend.
+
+- Start the CLI with `node index.js`.
+- Start the API with `node server.js` (listens on port 5000).
+- Start the frontend with `npm run dev --prefix client`.
+- Run backend tests with `node --test`.
+- Build the frontend with `npm.cmd run build --prefix client` and check it with
+  `npm.cmd run lint --prefix client` on Windows.
+
+The browser client calls the API at `http://localhost:5000`.
+
+## Persistence scope
+
+Build 1 persists data to the local `ticketing-data.json` file. Run only one
+backend writer (the CLI or API server) against that file at a time; the frontend
+does not access the file directly. JSON-file persistence does not coordinate
+writes between multiple backend processes, so concurrent instances sharing the
+same file can overwrite one another. No multi-process requirement appears in
+the available project documentation. A future multi-process deployment
+requires shared storage or write coordination.
+
+The local `ticketing-data.json` file may contain attendee information and is
+excluded from version control. Use `ticketing-data.example.json` for sanitized
+sample data.

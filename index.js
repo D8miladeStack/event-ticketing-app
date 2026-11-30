@@ -42,9 +42,12 @@ async function promptMenu() {
 async function handleBookTicket() {
   const name = await rl.question("Enter attendee name: ");
   const seatsInput = await rl.question("Enter number of seats to book: ");
-  const seats = parseInt(seatsInput, 10);
+  const trimmedSeatsInput = seatsInput.trim();
+  const seats = /^\d+$/.test(trimmedSeatsInput)
+    ? Number(trimmedSeatsInput)
+    : Number.NaN;
 
-  if (isNaN(seats) || seats <= 0) {
+  if (!Number.isSafeInteger(seats) || seats <= 0) {
     console.log("\n❌ Invalid seat number. Please enter a valid positive integer.");
     return;
   }
