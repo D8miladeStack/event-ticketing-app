@@ -25,9 +25,12 @@ event-ticketing-app/
 ├── server.js         # Express API for status, booking, and cancellation
 ├── server.test.js    # Automated unit and HTTP integration tests
 ├── src/domain/       # Build 1/2 domain errors, ids, inventory, search, sorting
-├── src/http/         # Build 3 Node.js HTTP router and application
-├── src/server.js     # Build 3 server entry point (health/static skeleton)
-├── src/config.js     # Build 3 server configuration
+├── src/http/         # Node.js HTTP router, API routes, and application
+├── src/services/     # Build 4 event and booking services
+├── src/repositories/ # Build 4 asynchronous in-memory repositories
+├── src/lib/          # Build 4 mock payment gateway
+├── src/server.js     # Built-in HTTP server entry point
+├── src/config.js     # HTTP server configuration
 ├── test/             # Build 1/2 domain regression tests
 ├── scripts/          # Domain demo and lookup benchmark
 ├── ticketing-data.json # Local booking and waitlist persistence (ignored)
@@ -74,20 +77,22 @@ sample data.
 
 The reusable domain modules in `src/domain/` add multi-event inventory,
 ticket-tier booking, publication, pure event search/filtering, and stable
-merge-sort behavior. They are tested with Node's built-in test runner and use
-whole-cent prices. These domain rules do not replace the existing single-event
-Build 1 CLI/API or JSON persistence. The official backlog schedules API
-endpoints for these new stories for Build 4 and corresponding screens for
-Build 6; see [docs/user-stories.md](docs/user-stories.md) for implemented
-acceptance criteria and the explicit S04 assumptions.
+merge-sort behavior. The Build 4 REST API exposes these rules through services
+and in-memory repositories; the API does not replace the existing single-event
+Build 1 CLI/API or JSON persistence. See
+[docs/user-stories.md](docs/user-stories.md) for Build 2 domain acceptance
+criteria and the explicit S04 assumptions.
 The [AI work log](docs/ai-log.md) records issues caught and corrected during
 implementation.
 
-## Build 3 architecture and server
+## Build 3 architecture and Build 4 API
 
-The state-transition rules are in `src/domain/bookingStateMachine.js`; the
-built-in HTTP server, independent router, and configuration are in `src/http/`
-and `src/config.js`. The Build 3 server is a separate skeleton and does not
-replace or add Build 2 API routes to the existing Express server. See
-[docs/architecture.md](docs/architecture.md) for the implemented layers,
-current data model, and booking lifecycle.
+The state-transition rules are in `src/domain/bookingStateMachine.js`. The
+dependency-free Build 4 API uses the built-in HTTP server, router, in-memory
+repositories, event and booking services, and a mock payment gateway; it does
+not replace the existing Build 1 Express API. Its event and booking routes,
+temporary `x-user-id` ownership checks, request/response examples, and error
+codes are documented in [docs/api-examples.md](docs/api-examples.md). The Build
+4 API's data is process-local and is not persistent. See
+[docs/architecture.md](docs/architecture.md) for the layer boundaries, data
+model, request flow, and booking lifecycle.

@@ -1,40 +1,45 @@
-# Build 3 Architecture
+# Build 4 Architecture
 
 ## Layered architecture
 
 ```mermaid
 flowchart TB
-  routes[HTTP routes] --> services[Services]
+  routes[HTTP routes and application] --> services[Event and booking services]
   services --> domain[Domain rules]
-  services --> repositories[Repositories]
-  repositories --> data[(Data store)]
+  services --> repositories[In-memory repositories]
+  services --> payment[Mock payment gateway]
+  repositories --> store[(Map-backed domain store)]
 ```
 
-- HTTP routes may translate transport requests and responses and call services, but may not contain business rules or access repositories or storage directly.
-- Services may coordinate domain rules and repositories, but may not depend on HTTP details or call routes.
-- Domain rules may validate and apply business rules, but may not perform I/O or depend on services, repositories, or routes.
-- Repositories may read and write data, but may not make business decisions or call services, domain rules, or routes.
-- The data store may hold persisted data, but may not call repositories or any higher application layer.
+- HTTP routes may validate transport shape, extract identity, call services, and serialize responses; they may not implement business rules or access repositories or storage.
+- Services may coordinate domain operations, repositories, and the payment gateway; they may not depend on HTTP request or response objects.
+- Domain rules may validate and apply business rules; they may not perform I/O or depend on services, repositories, or routes.
+- Repositories may access the in-memory store; they may not make business decisions or call services, domain rules, or routes.
+- The Map-backed store holds process-local state and has no dependencies on higher layers.
 
-The Build 3 server supplies a small HTTP router and health endpoint only; service
-and repository modules have not been implemented. Build 2 domain inventory is
-currently an in-memory store, while the existing Build 1 CLI/API continues to
-use its JSON-file persistence.
+The Build 4 HTTP server uses Node's built-in `http` module and the project's
+router. The separate Build 1 Express server and its JSON-file persistence remain
+unchanged. Build 4 repositories are in-memory and reset when the process exits.
 
 ## Data model
 
 ```mermaid
 erDiagram
+  USERS ||--o{ EVENTS : organizes
   EVENTS ||--o{ TICKET_TIERS : offers
   TICKET_TIERS ||--o{ BOOKINGS : reserves
-  USERS ||..o{ BOOKINGS : "future association, not implemented"
+  USERS ||--o{ BOOKINGS : owns
 
+  USERS {
+    string id PK "temporary x-user-id"
+  }
   EVENTS {
     string id PK
+    string organizer_id FK
     string title
     string city
     string venue
-    string date
+    datetime starts_at
     string status
   }
   TICKET_TIERS {
@@ -47,25 +52,21 @@ erDiagram
   }
   BOOKINGS {
     string id PK
-    string reference
+    string reference UK
     string event_id FK
     string tier_id FK
+    string user_id FK
     integer quantity
     integer amount_cents
     string status
-    string attendee_name
     datetime created_at
-  }
-  USERS {
-    string id PK "not implemented"
-    string name "not implemented"
-    string email "not implemented"
   }
 ```
 
-Events, tiers, and bookings correspond to the Build 2 domain store. A booking
-currently carries an optional attendee name, not a user id; user identity and
-its association to bookings are not implemented in this build.
+The user identifiers are caller-supplied `x-user-id` values for temporary
+ownership checks, not accounts; authentication and user management are not
+implemented. Event and booking relationships are held in the existing domain
+store, with repository methods providing asynchronous access.
 
 ## Booking lifecycle
 
@@ -82,7 +83,30 @@ stateDiagram-v2
   checked_in --> [*]
 ```
 
-`cancelled`, `refunded`, and `checked_in` are terminal states. No transitions
-out of those states are permitted. The state machine validates transitions;
-payment, refund, and check-in operations are not implemented by this server
-skeleton.
+`cancelled`, `refunded`, and `checked_in` are terminal states. Build 4 exposes
+payment (`pending` to `paid`) and unpaid cancellation (`pending` to
+`cancelled`); refund and check-in transitions exist in the domain state machine
+but do not have API operations in this build. A paid booking cannot be
+cancelled through the Build 4 API.
+
+## Build 4 request flow
+
+```mermaid
+sequenceDiagram
+  participant Caller
+  participant HTTP as HTTP router
+  participant Service
+  participant Domain
+  participant Repository
+  participant Gateway as Mock payment gateway
+
+  Caller->>HTTP: JSON request + x-user-id
+  HTTP->>Service: Parsed input + caller identity
+  Service->>Repository: Read current records
+  Service->>Domain: Apply domain rule
+  Service->>Gateway: Payment token + amount (payment only)
+  Gateway-->>Service: Mock payment result
+  Service->>Repository: Save changed records
+  Service-->>HTTP: Result
+  HTTP-->>Caller: Structured JSON response
+```

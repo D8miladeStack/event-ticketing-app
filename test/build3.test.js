@@ -180,7 +180,7 @@ test('HTTP application returns a consistent JSON error for malformed JSON', asyn
   assert.strictEqual(response.status, 400);
   assert.deepStrictEqual(await response.json(), {
     error: {
-      code: 'VALIDATION',
+      code: 'INVALID_JSON',
       message: 'Malformed JSON request body.'
     }
   });

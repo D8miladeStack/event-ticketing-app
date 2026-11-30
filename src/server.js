@@ -2,6 +2,19 @@ import { createHttpServer } from './http/app.js';
 import { config } from './config.js';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
+import { MemoryRepository } from './repositories/memory.js';
+import { EventService } from './services/eventService.js';
+import { BookingService } from './services/bookingService.js';
+import { createMockPaymentGateway } from './lib/mockPaymentGateway.js';
+
+function createApplicationOptions() {
+  const repository = new MemoryRepository();
+  const paymentGateway = createMockPaymentGateway();
+  return {
+    eventService: new EventService({ repository }),
+    bookingService: new BookingService({ repository, paymentGateway })
+  };
+}
 
 export function startServer({
   port = config.port,
@@ -13,7 +26,7 @@ export function startServer({
     return Promise.reject(new RangeError('Server port must be an integer from 0 to 65535.'));
   }
 
-  const server = createHttpServer(appOptions);
+  const server = createHttpServer(appOptions ?? createApplicationOptions());
   return new Promise((resolveServer, rejectServer) => {
     let started = false;
 
@@ -29,7 +42,7 @@ export function startServer({
       started = true;
       const address = server.address();
       const displayHost = host ?? 'localhost';
-      logger(`Build 3 HTTP server listening on http://${displayHost}:${address.port}`);
+      logger(`Build 4 HTTP server listening on http://${displayHost}:${address.port}`);
       resolveServer(server);
     });
   });

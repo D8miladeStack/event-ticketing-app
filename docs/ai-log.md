@@ -16,3 +16,13 @@
 The missing class-written S04 criteria were not present in the official Build 2
 document. The explicit local assumptions are recorded in
 [user-stories.md](./user-stories.md).
+
+## Build 4 API implementation
+
+- The first API integration review caught that malformed JSON still used the
+  Build 3 `VALIDATION` code; the central HTTP parser now returns the required
+  `INVALID_JSON` code and preserves the structured 400 response.
+- Repeated payment requests could overlap while the asynchronous mock gateway
+  was awaiting a result. Booking mutations are now serialized per reference so
+  a successful payment cannot be charged twice and payment/cancellation cannot
+  race into conflicting booking states.

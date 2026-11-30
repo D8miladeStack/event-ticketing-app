@@ -4,6 +4,7 @@ import { dirname, extname, isAbsolute, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url';
 import { DomainError } from '../domain/errors.js';
 import { Router } from './router.js';
+import { registerApiRoutes } from './apiRoutes.js';
 
 const DEFAULT_PUBLIC_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../../public');
 const MAX_JSON_BODY_BYTES = 1024 * 1024;
@@ -34,7 +35,14 @@ function statusForError(error) {
 
   switch (error.code) {
     case 'VALIDATION':
+    case 'INVALID_JSON':
       return 400;
+    case 'UNAUTHENTICATED':
+      return 401;
+    case 'PAYMENT_DECLINED':
+      return 402;
+    case 'FORBIDDEN':
+      return 403;
     case 'NOT_FOUND':
       return 404;
     case 'INVALID_STATE':
@@ -95,7 +103,7 @@ async function readJsonBody(request) {
   try {
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
   } catch {
-    throw new DomainError('VALIDATION', 'Malformed JSON request body.');
+    throw new DomainError('INVALID_JSON', 'Malformed JSON request body.');
   }
 }
 
@@ -154,14 +162,25 @@ async function serveStaticFile(request, response, pathname, publicDir) {
   return true;
 }
 
-export function createApp({ router = new Router(), publicDir = DEFAULT_PUBLIC_DIR } = {}) {
+export function createApp({
+  router = new Router(),
+  publicDir = DEFAULT_PUBLIC_DIR,
+  eventService,
+  bookingService
+} = {}) {
   if (!(router instanceof Router)) {
     throw new TypeError('The HTTP application requires a Router instance.');
+  }
+  if ((eventService && !bookingService) || (!eventService && bookingService)) {
+    throw new TypeError('The HTTP application requires both API services.');
   }
 
   router.register('GET', '/health', ({ response }) => {
     sendJson(response, 200, { status: 'ok' });
   });
+  if (eventService && bookingService) {
+    registerApiRoutes(router, { eventService, bookingService });
+  }
 
   return async function handleRequest(request, response) {
     try {
@@ -180,21 +199,21 @@ export function createApp({ router = new Router(), publicDir = DEFAULT_PUBLIC_DI
         return;
       }
 
-      if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
-        sendJson(response, 404, {
-          error: {
-            code: 'NOT_FOUND',
-            message: 'API route not found.'
-          }
-        });
-        return;
-      }
-
       if (router.hasPath(url.pathname)) {
         sendJson(response, 405, {
           error: {
             code: 'METHOD_NOT_ALLOWED',
             message: 'Method not allowed.'
+          }
+        });
+        return;
+      }
+
+      if (url.pathname === '/api' || url.pathname.startsWith('/api/')) {
+        sendJson(response, 404, {
+          error: {
+            code: 'NOT_FOUND',
+            message: 'API route not found.'
           }
         });
         return;
