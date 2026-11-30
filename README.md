@@ -25,6 +25,9 @@ event-ticketing-app/
 ├── server.js         # Express API for status, booking, and cancellation
 ├── server.test.js    # Automated unit and HTTP integration tests
 ├── src/domain/       # Build 1/2 domain errors, ids, inventory, search, sorting
+├── src/http/         # Build 3 Node.js HTTP router and application
+├── src/server.js     # Build 3 server entry point (health/static skeleton)
+├── src/config.js     # Build 3 server configuration
 ├── test/             # Build 1/2 domain regression tests
 ├── scripts/          # Domain demo and lookup benchmark
 ├── ticketing-data.json # Local booking and waitlist persistence (ignored)
@@ -40,6 +43,9 @@ root and `npm install --prefix client` for the frontend.
 
 - Start the CLI with `node index.js`.
 - Start the API with `node server.js` (listens on port 5000).
+- Start the Build 3 Node.js HTTP skeleton with `npm start` (port 3000 by
+  default; set `PORT` to a valid port to override it). It serves `GET /health`
+  and files from `public/` when that directory exists.
 - Start the frontend with `npm run dev --prefix client`.
 - Run backend tests with `node --test`.
 - Run all tests with `npm test`.
@@ -76,3 +82,12 @@ Build 6; see [docs/user-stories.md](docs/user-stories.md) for implemented
 acceptance criteria and the explicit S04 assumptions.
 The [AI work log](docs/ai-log.md) records issues caught and corrected during
 implementation.
+
+## Build 3 architecture and server
+
+The state-transition rules are in `src/domain/bookingStateMachine.js`; the
+built-in HTTP server, independent router, and configuration are in `src/http/`
+and `src/config.js`. The Build 3 server is a separate skeleton and does not
+replace or add Build 2 API routes to the existing Express server. See
+[docs/architecture.md](docs/architecture.md) for the implemented layers,
+current data model, and booking lifecycle.
