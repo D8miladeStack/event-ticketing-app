@@ -1,18 +1,10 @@
-import { useState, useEffect } from 'react';
-import {
-  AlertTriangle,
-  CheckCircle2,
-  CircleX,
-  Clock3,
-  ClipboardList,
-  Ticket
-} from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { AlertTriangle, CheckCircle2, CircleX, Clock3, Ticket, Users } from 'lucide-react';
 
 function App() {
   const [status, setStatus] = useState(null);
   const [loading, setLoading] = useState(true);
-  
-  // Form states
+  const [statusError, setStatusError] = useState('');
   const [userName, setUserName] = useState('');
   const [seats, setSeats] = useState(1);
   const [refCode, setRefCode] = useState('');
@@ -24,25 +16,23 @@ function App() {
       if (!res.ok) {
         throw new Error(`Status request failed with HTTP ${res.status}`);
       }
-      const data = await res.json();
-      setStatus(data);
-      setLoading(false);
+      setStatus(await res.json());
+      setStatusError('');
     } catch (err) {
-      console.error("Failed to fetch event status:", err);
+      console.error('Failed to fetch event status:', err);
+      setStatusError('Could not connect to the event server. Check that it is running and try again.');
+    } finally {
+      setLoading(false);
     }
   };
 
   useEffect(() => {
     const initialRefresh = window.setTimeout(fetchStatus, 0);
     const refreshInterval = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        fetchStatus();
-      }
+      if (document.visibilityState === 'visible') fetchStatus();
     }, 5000);
     const refreshOnVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        fetchStatus();
-      }
+      if (document.visibilityState === 'visible') fetchStatus();
     };
     document.addEventListener('visibilitychange', refreshOnVisibility);
 
@@ -64,7 +54,7 @@ function App() {
       });
       const data = await res.json();
       if (data.success) {
-        setMessage({ type: 'success', text: `Booked successfully! Reference Code: ${data.referenceCode}` });
+        setMessage({ type: 'success', text: `Booking confirmed. Reference code: ${data.referenceCode}` });
         setUserName('');
         setSeats(1);
       } else {
@@ -72,7 +62,7 @@ function App() {
       }
       fetchStatus();
     } catch {
-      setMessage({ type: 'error', text: 'Server error while booking.' });
+      setMessage({ type: 'error', text: 'Booking failed. Check your connection and try again.' });
     }
   };
 
@@ -87,24 +77,39 @@ function App() {
       });
       const data = await res.json();
       if (data.success) {
-        let msg = data.message;
+        let text = data.message;
         if (data.promotedUser) {
-          msg += ` Promoted: ${data.promotedUser.booking.userName} (${data.promotedUser.referenceCode})`;
+          text += ` ${data.promotedUser.booking.userName} was moved from the waitlist (${data.promotedUser.referenceCode}).`;
         }
-        setMessage({ type: 'success', text: msg });
+        setMessage({ type: 'success', text });
         setRefCode('');
       } else {
         setMessage({ type: 'error', text: data.message });
       }
       fetchStatus();
     } catch {
-      setMessage({ type: 'error', text: 'Server error while canceling.' });
+      setMessage({ type: 'error', text: 'Cancellation failed. Check your connection and try again.' });
     }
   };
 
-  if (loading) return <div className="text-center py-20 text-xl font-semibold bg-slate-900 text-white min-h-screen flex items-center justify-center">Loading Event Dashboard...</div>;
+  if (loading) {
+    return <main className="state-screen"><span className="spinner" /><p>Loading event details…</p></main>;
+  }
 
-  const percentage = Math.round((status.takenSeats / status.totalCapacity) * 100);
+  if (!status) {
+    return (
+      <main className="state-screen">
+        <div className="state-card">
+          <div className="state-icon error-icon"><AlertTriangle size={21} /></div>
+          <h1>Event data unavailable</h1>
+          <p>{statusError}</p>
+          <button className="button button-primary" onClick={fetchStatus} type="button">Try again</button>
+        </div>
+      </main>
+    );
+  }
+
+  const percentage = Math.min(100, Math.round((status.takenSeats / status.totalCapacity) * 100));
   const AlertIcon = message?.type ? {
     success: CheckCircle2,
     warning: AlertTriangle,
@@ -112,166 +117,136 @@ function App() {
   }[message.type] : null;
 
   return (
-    <div className="min-h-screen bg-slate-900 text-slate-100 font-sans p-6 md:p-10">
-      <div className="max-w-5xl mx-auto space-y-8">
-        
-        {/* Header */}
-        <header className="bg-slate-800 border border-slate-700 rounded-2xl p-6 shadow-xl flex flex-col md:flex-row justify-between items-center gap-4">
+    <div className="app-shell">
+      <header className="topbar">
+        <a className="brand" href="#top"><span className="brand-icon"><Ticket size={17} /></span><span>Digital Skillup <span className="brand-divider">/</span> <span className="brand-subtitle">Ticketing</span></span></a>
+        <span className="page-label">EVENT MANAGEMENT</span>
+      </header>
+
+      <main id="top" className="page-content">
+        <section className="event-header" aria-labelledby="event-title">
           <div>
-            <h1 className="text-2xl md:text-3xl font-bold text-indigo-400">{status.eventName}</h1>
-            <p className="text-slate-400 text-sm mt-1">Digital Skillup Africa 2.0 Full-Stack Capstone Project</p>
+            <p className="eyebrow">Event overview</p>
+            <h1 id="event-title">{status.eventName}</h1>
+            <p className="event-subtitle">Manage ticket bookings and attendee capacity.</p>
           </div>
-          <div className="flex gap-4 bg-slate-900 px-5 py-3 rounded-xl border border-slate-700">
-            <div>
-              <p className="text-xs text-slate-400 uppercase tracking-wider">Capacity</p>
-              <p className="text-xl font-bold text-center">{status.totalCapacity}</p>
-            </div>
-            <div className="border-r border-slate-700"></div>
-            <div>
-              <p className="text-xs text-slate-400 uppercase tracking-wider">Available</p>
-              <p className="text-xl font-bold text-center text-emerald-400">{status.availableSeats}</p>
-            </div>
-          </div>
-        </header>
+          <span className="year-tag">2026</span>
+        </section>
 
-        {/* Progress Bar */}
-        <div className="bg-slate-800 border border-slate-700 rounded-xl p-5 shadow-lg">
-          <div className="flex justify-between text-sm mb-2 font-medium">
-            <span>Seat Occupancy</span>
-            <span>{status.takenSeats} / {status.totalCapacity} Seats Taken ({percentage}%)</span>
+        <section className="overview" aria-label="Event capacity overview">
+          <div className="overview-card">
+            <span className="metric-label">Total capacity</span>
+            <span className="metric-value">{status.totalCapacity}</span>
+            <span className="metric-note">seats</span>
           </div>
-          <div className="w-full bg-slate-700 h-3 rounded-full overflow-hidden">
-            <div className="bg-indigo-500 h-full transition-all duration-500" style={{ width: `${Math.min(percentage, 100)}%` }}></div>
+          <div className="overview-card">
+            <span className="metric-label">Seats booked</span>
+            <span className="metric-value">{status.takenSeats}</span>
+            <span className="metric-note">{percentage}% of capacity</span>
           </div>
-        </div>
+          <div className="overview-card">
+            <span className="metric-label">Seats available</span>
+            <span className="metric-value">{status.availableSeats}</span>
+            <span className="metric-note">of {status.totalCapacity} total</span>
+          </div>
+          <div className="overview-card">
+            <span className="metric-label">Waitlist</span>
+            <span className="metric-value">{status.waitlist.length}</span>
+            <span className="metric-note">{status.waitlist.length === 1 ? 'booking' : 'bookings'} waiting</span>
+          </div>
+        </section>
 
-        {/* Alert Box */}
+        <section className="capacity-section" aria-label="Seat occupancy">
+          <div className="capacity-labels"><span>Seat occupancy</span><span>{status.takenSeats} / {status.totalCapacity} booked</span></div>
+          <div className="progress-track" role="progressbar" aria-label="Seat occupancy" aria-valuenow={percentage} aria-valuemin="0" aria-valuemax="100">
+            <span style={{ width: `${percentage}%` }} />
+          </div>
+        </section>
+
         {message && AlertIcon && (
-          <div className={`p-4 rounded-xl border font-medium text-sm ${
-            message.type === 'success' ? 'bg-emerald-950/50 border-emerald-500 text-emerald-300' :
-            message.type === 'warning' ? 'bg-amber-950/50 border-amber-500 text-amber-300' :
-            'bg-rose-950/50 border-rose-500 text-rose-300'
-          }`}>
-            <div className="flex items-start gap-3">
-              <AlertIcon className="w-5 h-5 mt-0.5 shrink-0" strokeWidth={2.2} />
-              <span>{message.text}</span>
-            </div>
+          <div className={`feedback feedback-${message.type}`} role="status" aria-live="polite">
+            <AlertIcon size={18} />
+            <p>{message.text}</p>
+            <button type="button" onClick={() => setMessage(null)} aria-label="Dismiss message"><CircleX size={17} /></button>
           </div>
         )}
 
-        {/* Action Forms Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          
-          {/* Book Ticket Form */}
-          <div className="bg-slate-800 border border-slate-700 rounded-2xl p-6 shadow-xl flex flex-col justify-between">
-            <div>
-              <h2 className="text-lg font-semibold text-indigo-300 mb-4 flex items-center gap-2"><Ticket className="w-5 h-5" /> Book Tickets</h2>
-              <form onSubmit={handleBook} className="space-y-4">
-                <div>
-                  <label className="block text-xs uppercase tracking-wider text-slate-400 mb-1">Attendee Name</label>
-                  <input 
-                    type="text" 
-                    value={userName} 
-                    onChange={(e) => setUserName(e.target.value)} 
-                    required 
-                    placeholder="e.g. Oluwademilade" 
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-indigo-500"
-                  />
+        <section className="management-section" aria-labelledby="management-title">
+          <div className="section-header">
+            <div><h2 id="management-title">Manage bookings</h2><p>Create a booking or cancel one using its reference code.</p></div>
+          </div>
+          <div className="form-grid">
+            <article className="panel">
+              <div className="panel-heading"><div><h3>Book tickets</h3><p>Add an attendee to the event.</p></div><Ticket size={19} /></div>
+              <form onSubmit={handleBook}>
+                <div className="field">
+                  <label htmlFor="attendee-name">Attendee name</label>
+                  <input id="attendee-name" type="text" value={userName} onChange={(e) => setUserName(e.target.value)} required autoComplete="name" placeholder="Enter full name" />
                 </div>
-                <div>
-                  <label className="block text-xs uppercase tracking-wider text-slate-400 mb-1">Number of Seats</label>
-                  <input 
-                    type="number" 
-                    min="1" 
-                    value={seats} 
-                    onChange={(e) => setSeats(e.target.value)} 
-                    required 
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-indigo-500"
-                  />
+                <div className="field">
+                  <label htmlFor="seat-count">Number of seats</label>
+                  <input id="seat-count" type="number" min="1" value={seats} onChange={(e) => setSeats(e.target.value)} required />
                 </div>
-                <button type="submit" className="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-semibold py-2.5 rounded-xl transition-all shadow-lg">
-                  Confirm Booking
-                </button>
+                <button className="button button-primary" type="submit">Create booking</button>
               </form>
-            </div>
-          </div>
+            </article>
 
-          {/* Cancel Ticket Form */}
-          <div className="bg-slate-800 border border-slate-700 rounded-2xl p-6 shadow-xl flex flex-col justify-between">
-            <div>
-              <h2 className="text-lg font-semibold text-rose-300 mb-4 flex items-center gap-2"><CircleX className="w-5 h-5" /> Cancel Booking</h2>
-              <form onSubmit={handleCancel} className="space-y-4">
-                <div>
-                  <label className="block text-xs uppercase tracking-wider text-slate-400 mb-1">Reference Code</label>
-                  <input 
-                    type="text" 
-                    value={refCode} 
-                    onChange={(e) => setRefCode(e.target.value)} 
-                    required 
-                    placeholder="e.g. REF-7J3XI0" 
-                    className="w-full bg-slate-900 border border-slate-700 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-rose-500 uppercase"
-                  />
+            <article className="panel">
+              <div className="panel-heading"><div><h3>Cancel a booking</h3><p>Enter the reference code from the booking.</p></div><CircleX size={19} /></div>
+              <form onSubmit={handleCancel}>
+                <div className="field">
+                  <label htmlFor="reference-code">Reference code</label>
+                  <input id="reference-code" type="text" value={refCode} onChange={(e) => setRefCode(e.target.value)} required placeholder="e.g. REF-7J3XI0" />
                 </div>
-                <p className="text-xs text-slate-400">Canceling a ticket automatically promotes the next person in the waitlist queue!</p>
-                <button type="submit" className="w-full bg-rose-600 hover:bg-rose-500 text-white font-semibold py-2.5 rounded-xl transition-all shadow-lg mt-4">
-                  Cancel & Promote
-                </button>
+                <p className="form-note"><Clock3 size={14} /> If seats become available, the next eligible waitlist booking is promoted.</p>
+                <button className="button button-secondary" type="submit">Cancel booking</button>
               </form>
-            </div>
+            </article>
           </div>
+        </section>
 
-        </div>
-
-        {/* Lists Grid (Active Bookings & Waitlist) */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          
-          {/* Active Bookings */}
-          <div className="bg-slate-800 border border-slate-700 rounded-2xl p-6 shadow-xl">
-            <h2 className="text-lg font-semibold text-emerald-400 mb-4 flex items-center gap-2"><ClipboardList className="w-5 h-5" /> Confirmed Bookings ({status.bookings.length})</h2>
-            {status.bookings.length === 0 ? (
-              <p className="text-slate-500 text-sm italic">No bookings yet.</p>
-            ) : (
-              <div className="space-y-3 max-h-60 overflow-y-auto pr-2">
-                {status.bookings.map(([code, booking]) => (
-                  <div key={code} className="bg-slate-900 border border-slate-700/60 p-3 rounded-xl flex justify-between items-center text-sm">
-                    <div>
-                      <p className="font-semibold text-slate-200">{booking.userName}</p>
-                      <p className="text-xs text-indigo-400 font-mono">{code}</p>
+        <section className="attendees-section" aria-labelledby="attendees-title">
+          <div className="section-header attendee-header">
+            <div><h2 id="attendees-title">Attendees</h2><p>Current bookings and waitlist.</p></div>
+            <span className="attendee-total"><Users size={16} /> {status.bookings.length} {status.bookings.length === 1 ? 'booking' : 'bookings'}</span>
+          </div>
+          <div className="attendee-grid">
+            <section className="panel list-panel" aria-labelledby="confirmed-title">
+              <div className="list-heading"><h3 id="confirmed-title">Confirmed bookings</h3><span>{status.bookings.length}</span></div>
+              {status.bookings.length === 0 ? (
+                <p className="empty-state">No confirmed bookings.</p>
+              ) : (
+                <div className="booking-list">
+                  {status.bookings.map(([code, booking]) => (
+                    <div key={code} className="booking-row">
+                      <div className="booking-person"><span className="person-name">{booking.userName}</span><span className="reference-code">{code}</span></div>
+                      <span className="seat-count">{booking.seats} {booking.seats === 1 ? 'seat' : 'seats'}</span>
                     </div>
-                    <span className="bg-slate-800 border border-slate-700 px-3 py-1 rounded-lg text-xs font-medium">
-                      {booking.seats} seat(s)
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+                  ))}
+                </div>
+              )}
+            </section>
 
-          {/* Waitlist Queue */}
-          <div className="bg-slate-800 border border-slate-700 rounded-2xl p-6 shadow-xl">
-            <h2 className="text-lg font-semibold text-amber-400 mb-4 flex items-center gap-2"><Clock3 className="w-5 h-5" /> Waitlist Queue ({status.waitlist.length})</h2>
-            {status.waitlist.length === 0 ? (
-              <p className="text-slate-500 text-sm italic">Waitlist is currently empty.</p>
-            ) : (
-              <div className="space-y-3 max-h-60 overflow-y-auto pr-2">
-                {status.waitlist.map((item, index) => (
-                  <div key={index} className="bg-slate-900 border border-slate-700/60 p-3 rounded-xl flex justify-between items-center text-sm">
-                    <div className="flex items-center gap-3">
-                      <span className="text-xs font-bold text-slate-500 w-4">#{index + 1}</span>
-                      <p className="font-semibold text-slate-200">{item.userName}</p>
+            <section className="panel list-panel" aria-labelledby="waitlist-title">
+              <div className="list-heading"><h3 id="waitlist-title">Waitlist</h3><span>{status.waitlist.length}</span></div>
+              {status.waitlist.length === 0 ? (
+                <p className="empty-state">No one is currently on the waitlist.</p>
+              ) : (
+                <div className="booking-list">
+                  {status.waitlist.map((item, index) => (
+                    <div key={`${item.userName}-${index}`} className="booking-row">
+                      <div className="booking-person"><span className="person-name"><span className="queue-position">{index + 1}.</span> {item.userName}</span><span className="reference-code">Position {index + 1}</span></div>
+                      <span className="seat-count">{item.requestedSeats} {item.requestedSeats === 1 ? 'seat' : 'seats'}</span>
                     </div>
-                    <span className="bg-amber-950/40 border border-amber-500/30 text-amber-300 px-3 py-1 rounded-lg text-xs font-medium">
-                      Requested {item.requestedSeats} seat(s)
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
+                  ))}
+                </div>
+              )}
+            </section>
           </div>
+        </section>
 
-        </div>
-
-      </div>
+        <footer className="page-footer"><span>Digital Skillup Conference 2026</span><span>Event ticket management</span></footer>
+      </main>
     </div>
   );
 }

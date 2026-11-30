@@ -73,7 +73,29 @@
         "seats": 1,
         "createdAt": "2026-10-13T14:10:06.680Z"
       }
+    ],
+    [
+      "REF-K9K5JJ",
+      {
+        "userName": "Demilade Taiwo",
+        "seats": 30,
+        "createdAt": "2026-10-19T15:21:44.617Z"
+      }
+    ],
+    [
+      "REF-OSVE5N",
+      {
+        "userName": "iiiiiiiiiiiiiiiiiiiii",
+        "seats": 26,
+        "createdAt": "2026-10-19T15:22:30.481Z"
+      }
     ]
   ],
-  "waitlist": []
+  "waitlist": [
+    {
+      "userName": "iiiiiiiiiiiiiiiiiiiii",
+      "requestedSeats": 27,
+      "timestamp": "2026-10-19T15:22:02.622Z"
+    }
+  ]
 }
