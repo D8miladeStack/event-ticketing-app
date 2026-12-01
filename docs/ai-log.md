@@ -36,3 +36,21 @@ document. The explicit local assumptions are recorded in
   gateway I/O remains outside the global transaction lock because local rollback
   cannot reverse an external charge; production use requires idempotency and
   reconciliation.
+
+## Build 6 mock frontend
+
+- Copilot was asked to implement the Build 6 event-browsing and checkout
+  experience in plain browser modules under `public/`, backed by mock data and
+  without changing the existing React/Vite app or Build 1-5 backend.
+- Copilot added a mock API, event fixtures, a safe DOM helper, browse and detail
+  pages, responsive styles, a root static-file mapping, and focused tests.
+- The first booking-hold implementation read the injected clock separately for
+  `createdAt` and `holdExpiresAt`, which could make their difference vary by a
+  millisecond. Booking creation now reads the clock once. A fixture and the fake
+  DOM test harness were also adjusted so the tests exercise available inventory
+  and browser input properties accurately.
+- Verification completed: the full Node test suite passed (120 tests); the
+  focused Build 6 tests passed (16 tests); browser-module syntax checks and
+  `git diff --check` passed; local HTTP smoke checks returned the homepage,
+  event page, mock API modules, and stylesheet successfully from the current
+  checkout.

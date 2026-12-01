@@ -220,7 +220,8 @@ export function createApp({
       }
 
       if (request.method === 'GET' || request.method === 'HEAD') {
-        if (await serveStaticFile(request, response, url.pathname, publicDir)) {
+        const staticPathname = url.pathname === '/' ? '/index.html' : url.pathname;
+        if (await serveStaticFile(request, response, staticPathname, publicDir)) {
           return;
         }
       } else {

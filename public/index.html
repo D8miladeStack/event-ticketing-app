@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f5f4ef">
+    <meta name="description" content="Find local events and book tickets with Gather.">
+    <title>Discover events | Gather</title>
+    <link rel="stylesheet" href="/css/styles.css">
+    <script type="module" src="/js/pages/home.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to events</a>
+    <header class="site-header">
+      <div class="shell header-inner">
+        <a class="brand" href="/index.html" aria-label="Gather home">
+          <span class="brand-mark" aria-hidden="true">g.</span>
+          <span>gather<span class="brand-period">.</span></span>
+        </a>
+        <nav class="site-nav" aria-label="Main navigation">
+          <a href="/index.html" aria-current="page">Discover</a>
+        </nav>
+        <span class="header-note">Good things happen together</span>
+      </div>
+    </header>
+
+    <main id="main-content" class="shell page-main">
+      <section class="intro" aria-labelledby="page-title">
+        <p class="eyebrow">Find your next moment</p>
+        <h1 id="page-title">Make room for <em>something good.</em></h1>
+        <p class="intro-copy">A hand-picked calendar of music, ideas and local gatherings.</p>
+      </section>
+
+      <section class="discovery" aria-labelledby="discovery-title">
+        <h2 id="discovery-title" class="section-title">Discover events</h2>
+        <form id="event-filters" class="filter-panel" novalidate>
+          <div class="filter-grid">
+            <div class="field field-search">
+              <label for="search-query">Search events</label>
+              <input id="search-query" name="q" type="search" placeholder="Try a title or venue">
+            </div>
+            <div class="field">
+              <label for="city-filter">City</label>
+              <input id="city-filter" name="city" type="text" placeholder="Any city">
+            </div>
+            <div class="field">
+              <label for="maximum-price">Maximum price (kobo)</label>
+              <input id="maximum-price" name="maxPriceCents" type="number" min="0" step="1" inputmode="numeric" placeholder="No limit">
+            </div>
+            <div class="field">
+              <label for="from-date">From</label>
+              <input id="from-date" name="from" type="date">
+            </div>
+            <div class="field">
+              <label for="to-date">To</label>
+              <input id="to-date" name="to" type="date">
+            </div>
+            <div class="field">
+              <label for="sort-order">Sort by</label>
+              <select id="sort-order" name="sort">
+                <option value="date">Date</option>
+                <option value="price">Price: lowest first</option>
+                <option value="availability">Availability</option>
+              </select>
+            </div>
+          </div>
+          <div class="filter-actions">
+            <label class="checkbox-field" for="only-available">
+              <input id="only-available" name="onlyAvailable" type="checkbox">
+              <span>Only show events with seats</span>
+            </label>
+            <div class="filter-buttons">
+              <button class="button button-secondary" type="reset">Clear</button>
+              <button class="button button-primary" type="submit">Apply filters</button>
+            </div>
+          </div>
+        </form>
+
+        <p id="event-status" class="feedback" role="status" aria-live="polite" hidden></p>
+        <div class="results-heading">
+          <p id="result-count" class="result-count" aria-live="polite"></p>
+        </div>
+        <div id="event-list" class="event-grid" aria-busy="true">
+          <p class="loading-message">Gathering events…</p>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="shell footer-inner">
+        <a class="brand brand-small" href="/index.html">
+          <span class="brand-mark" aria-hidden="true">g.</span>
+          <span>gather<span class="brand-period">.</span></span>
+        </a>
+        <p>Local moments, thoughtfully gathered.</p>
+      </div>
+    </footer>
+  </body>
+</html>

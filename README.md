@@ -96,6 +96,17 @@ integration needs idempotent charge requests and reconciliation for charges
 whose local status update fails. These transactions coordinate only within one
 process; they do not provide persistence or multi-process locking.
 
+## Build 6 mock frontend
+
+Build 6 adds a plain HTML, CSS, and browser JavaScript frontend under `public/`.
+Run `npm start` and open `http://localhost:3000/` to browse the mock published
+events, filter and sort listings, view ticket tiers, and try the booking and
+checkout flow. The mock API and fixture data are in `public/js/api.js` and
+`public/js/mockData.js`; no real backend or payment gateway is used. Checkout
+holds tickets for ten minutes and displays the time remaining until that
+booking's actual hold expiry. The React/Vite application under `client/` is
+preserved but is not used by Build 6.
+
 ## Build 3 architecture and Build 4 API
 
 The state-transition rules are in `src/domain/bookingStateMachine.js`. The
