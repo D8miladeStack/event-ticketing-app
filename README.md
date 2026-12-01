@@ -85,6 +85,17 @@ criteria and the explicit S04 assumptions.
 The [AI work log](docs/ai-log.md) records issues caught and corrected during
 implementation.
 
+## Build 5 transaction boundaries
+
+The Build 5 in-memory repository serializes service transactions and restores
+all store collections if a transaction fails. Booking creation, cancellation,
+and payment-state updates, along with event and ticket-tier mutations, use
+these transactions. Payment gateway requests remain outside the transaction:
+an in-memory rollback cannot reverse an external charge. A production payment
+integration needs idempotent charge requests and reconciliation for charges
+whose local status update fails. These transactions coordinate only within one
+process; they do not provide persistence or multi-process locking.
+
 ## Build 3 architecture and Build 4 API
 
 The state-transition rules are in `src/domain/bookingStateMachine.js`. The

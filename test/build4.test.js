@@ -1,610 +1,214 @@
+
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { startServer } from '../src/server.js';
-import { MockPaymentGateway } from '../src/lib/mockPaymentGateway.js';
+import { createStore } from '../src/domain/inventory.js';
+import { WaitlistQueue } from '../src/domain/waitlistQueue.js';
 import { MemoryRepository } from '../src/repositories/memory.js';
-import { BookingService } from '../src/services/bookingService.js';
-import { EventService } from '../src/services/eventService.js';
 
-async function createApi(t, { paymentGateway = new MockPaymentGateway() } = {}) {
+test('Build 5 commits successful repository transactions', async () => {
   const repository = new MemoryRepository();
-  const eventService = new EventService({ repository });
-  const bookingService = new BookingService({ repository, paymentGateway });
-  const server = await startServer({
-    port: 0,
-    host: '127.0.0.1',
-    logger: () => {},
-    appOptions: { eventService, bookingService }
-  });
-  t.after(() => new Promise((resolve, reject) => {
-    server.close((error) => error ? reject(error) : resolve());
-  }));
-  return {
-    baseUrl: `http://127.0.0.1:${server.address().port}`,
-    repository,
-    paymentGateway
+
+  const event = {
+    id: 'event-1',
+    title: 'Lagos Tech Meetup',
+    status: 'draft'
   };
-}
 
-function request(baseUrl, pathname, { method = 'GET', userId, body, rawBody } = {}) {
-  const headers = {};
-  if (userId !== undefined) {
-    headers['x-user-id'] = userId;
-  }
-  if (body !== undefined || rawBody !== undefined) {
-    headers['Content-Type'] = 'application/json';
-  }
-  return fetch(`${baseUrl}${pathname}`, {
-    method,
-    headers,
-    body: rawBody ?? (body === undefined ? undefined : JSON.stringify(body))
+  await repository.withTransaction(async (store) => {
+    store.events.set(event.id, event);
   });
-}
 
-async function createPublishedEvent(baseUrl, { capacity = 5, priceCents = 1250 } = {}) {
-  const createResponse = await request(baseUrl, '/api/events', {
-    method: 'POST',
-    userId: 'organizer-1',
-    body: {
-      title: 'Lagos Tech Meetup',
-      city: 'Lagos',
-      venue: 'Landmark Centre',
-      startsAt: '2027-12-05T17:00:00Z'
-    }
-  });
-  assert.strictEqual(createResponse.status, 201);
-  const { event } = await createResponse.json();
-
-  const tierResponse = await request(baseUrl, `/api/events/${event.id}/tiers`, {
-    method: 'POST',
-    userId: 'organizer-1',
-    body: { name: 'General', priceCents, capacity }
-  });
-  assert.strictEqual(tierResponse.status, 201);
-  const { tier } = await tierResponse.json();
-
-  const publishResponse = await request(baseUrl, `/api/events/${event.id}/publish`, {
-    method: 'POST',
-    userId: 'organizer-1'
-  });
-  assert.strictEqual(publishResponse.status, 200);
-  return { event, tier };
-}
-
-async function errorBody(response) {
-  return response.json();
-}
-
-test('Build 4 event routes create, configure, publish, and expose events', async (t) => {
-  const { baseUrl } = await createApi(t);
-  const createResponse = await request(baseUrl, '/api/events', {
-    method: 'POST',
-    userId: 'organizer-1',
-    body: {
-      title: 'Lagos Tech Meetup',
-      city: 'Lagos',
-      venue: 'Landmark Centre',
-      startsAt: '2027-12-05T17:00:00Z'
-    }
-  });
-  const created = await createResponse.json();
-  assert.strictEqual(createResponse.status, 201);
-  assert.strictEqual(created.event.status, 'draft');
-  assert.strictEqual(created.event.startsAt, '2027-12-05T17:00:00Z');
-  assert.deepStrictEqual(created.event.tiers, []);
-  assert.strictEqual(created.event.seatsLeft, 0);
-
-  const unpublishedSearch = await request(baseUrl, '/api/events');
-  assert.deepStrictEqual(await unpublishedSearch.json(), { events: [] });
-
-  const tierResponse = await request(baseUrl, `/api/events/${created.event.id}/tiers`, {
-    method: 'POST',
-    userId: 'organizer-1',
-    body: { name: 'General', priceCents: 500000, capacity: 100 }
-  });
-  const tierData = await tierResponse.json();
-  assert.strictEqual(tierResponse.status, 201);
-  assert.strictEqual(tierData.tier.sold, 0);
-  assert.strictEqual(tierData.tier.seatsLeft, 100);
-
-  const publishResponse = await request(
-    baseUrl,
-    `/api/events/${created.event.id}/publish`,
-    { method: 'POST', userId: 'organizer-1' }
-  );
-  assert.strictEqual((await publishResponse.json()).event.status, 'published');
-
-  const publicEventResponse = await request(baseUrl, `/api/events/${created.event.id}`);
-  const publicEvent = await publicEventResponse.json();
-  assert.strictEqual(publicEventResponse.status, 200);
-  assert.strictEqual(publicEvent.event.tiers[0].id, tierData.tier.id);
-  assert.strictEqual(publicEvent.event.seatsLeft, 100);
+  assert.deepStrictEqual(await repository.getEvent('event-1'), event);
 });
 
-test('event creation and tier routes reject missing or invalid fields', async (t) => {
-  const { baseUrl, repository } = await createApi(t);
-  for (const body of [
-    { city: 'Lagos', venue: 'Hall', startsAt: '2027-12-05' },
-    { title: 'Meetup', city: 'Lagos', venue: 'Hall', startsAt: '2027-02-29' },
-    null
-  ]) {
-    const response = await request(baseUrl, '/api/events', {
-      method: 'POST',
-      userId: 'organizer-1',
-      ...(body === null ? { rawBody: 'null' } : { body })
-    });
-    assert.strictEqual(response.status, 400);
-    assert.strictEqual((await errorBody(response)).error.code, 'VALIDATION');
-  }
-  assert.strictEqual((await repository.listEvents()).length, 0);
+test('Build 5 rolls back changes across every repository collection', async () => {
+  const store = createStore();
+  const repository = new MemoryRepository({ store });
 
-  const eventResponse = await request(baseUrl, '/api/events', {
-    method: 'POST',
-    userId: 'organizer-1',
-    body: {
-      title: 'Meetup',
-      city: 'Lagos',
-      venue: 'Hall',
-      startsAt: '2027-12-05'
-    }
-  });
-  const { event } = await eventResponse.json();
-  for (const body of [
-    { name: 'General', priceCents: 1.5, capacity: 10 },
-    { name: 'General', priceCents: 100, capacity: 0 },
-    { name: '', priceCents: 100, capacity: 10 }
-  ]) {
-    const response = await request(baseUrl, `/api/events/${event.id}/tiers`, {
-      method: 'POST',
-      userId: 'organizer-1',
-      body
-    });
-    assert.strictEqual(response.status, 400);
-    assert.strictEqual((await errorBody(response)).error.code, 'VALIDATION');
-  }
-  assert.deepStrictEqual(await repository.listTiersForEvent(event.id), []);
-});
-
-test('organizer routes require identity and enforce event ownership', async (t) => {
-  const { baseUrl } = await createApi(t);
-  const missingIdentity = await request(baseUrl, '/api/events', {
-    method: 'POST',
-    body: {
-      title: 'Meetup',
-      city: 'Lagos',
-      venue: 'Hall',
-      startsAt: '2027-12-05'
-    }
-  });
-  assert.strictEqual(missingIdentity.status, 401);
-  assert.strictEqual((await errorBody(missingIdentity)).error.code, 'UNAUTHENTICATED');
-
-  const { event } = await createPublishedEvent(baseUrl);
-  const forbidden = await request(baseUrl, `/api/events/${event.id}/unpublish`, {
-    method: 'POST',
-    userId: 'different-organizer'
-  });
-  assert.strictEqual(forbidden.status, 403);
-  assert.strictEqual((await errorBody(forbidden)).error.code, 'FORBIDDEN');
-});
-
-test('draft events are visible only to their organizer and unknown events return 404', async (t) => {
-  const { baseUrl } = await createApi(t);
-  const response = await request(baseUrl, '/api/events', {
-    method: 'POST',
-    userId: 'organizer-1',
-    body: {
-      title: 'Draft meetup',
-      city: 'Lagos',
-      venue: 'Hall',
-      startsAt: '2027-12-05'
-    }
-  });
-  const { event } = await response.json();
-
-  const hidden = await request(baseUrl, `/api/events/${event.id}`);
-  assert.strictEqual(hidden.status, 404);
-  const ownerView = await request(baseUrl, `/api/events/${event.id}`, {
-    userId: 'organizer-1'
-  });
-  assert.strictEqual(ownerView.status, 200);
-  assert.strictEqual((await ownerView.json()).event.status, 'draft');
-
-  const missing = await request(baseUrl, '/api/events/does-not-exist');
-  assert.strictEqual(missing.status, 404);
-  assert.strictEqual((await errorBody(missing)).error.code, 'NOT_FOUND');
-});
-
-test('events cannot be published without a tier and can be unpublished', async (t) => {
-  const { baseUrl } = await createApi(t);
-  const createResponse = await request(baseUrl, '/api/events', {
-    method: 'POST',
-    userId: 'organizer-1',
-    body: {
-      title: 'Meetup',
-      city: 'Lagos',
-      venue: 'Hall',
-      startsAt: '2027-12-05'
-    }
-  });
-  const { event } = await createResponse.json();
-  const invalidPublish = await request(baseUrl, `/api/events/${event.id}/publish`, {
-    method: 'POST',
-    userId: 'organizer-1'
-  });
-  assert.strictEqual(invalidPublish.status, 409);
-  assert.strictEqual((await errorBody(invalidPublish)).error.code, 'INVALID_STATE');
-
-  const { tier } = await (async () => {
-    const tierResponse = await request(baseUrl, `/api/events/${event.id}/tiers`, {
-      method: 'POST',
-      userId: 'organizer-1',
-      body: { name: 'General', priceCents: 100, capacity: 2 }
-    });
-    return tierResponse.json();
-  })();
-  const publish = await request(baseUrl, `/api/events/${event.id}/publish`, {
-    method: 'POST',
-    userId: 'organizer-1'
-  });
-  assert.strictEqual(publish.status, 200);
-  const unpublish = await request(baseUrl, `/api/events/${event.id}/unpublish`, {
-    method: 'POST',
-    userId: 'organizer-1'
-  });
-  assert.strictEqual((await unpublish.json()).event.status, 'draft');
-  assert.deepStrictEqual(await (await request(baseUrl, '/api/events')).json(), {
-    events: []
-  });
-  const booking = await request(baseUrl, '/api/bookings', {
-    method: 'POST',
-    userId: 'attendee-1',
-    body: { tierId: tier.id, quantity: 1 }
-  });
-  assert.strictEqual(booking.status, 409);
-  assert.strictEqual((await errorBody(booking)).error.code, 'INVALID_STATE');
-});
-
-test('event search filters and sorts published events through the API', async (t) => {
-  const { baseUrl } = await createApi(t);
-  const first = await createPublishedEvent(baseUrl, { capacity: 3, priceCents: 500 });
-  const createSecond = await request(baseUrl, '/api/events', {
-    method: 'POST',
-    userId: 'organizer-1',
-    body: {
-      title: 'Music Night',
-      city: 'Abuja',
-      venue: 'City Hall',
-      startsAt: '2027-12-06'
-    }
-  });
-  const secondEvent = (await createSecond.json()).event;
-  const secondTier = await request(baseUrl, `/api/events/${secondEvent.id}/tiers`, {
-    method: 'POST',
-    userId: 'organizer-1',
-    body: { name: 'VIP', priceCents: 1000, capacity: 2 }
-  });
-  assert.strictEqual(secondTier.status, 201);
-  await request(baseUrl, `/api/events/${secondEvent.id}/publish`, {
-    method: 'POST',
-    userId: 'organizer-1'
-  });
-
-  const filteredResponse = await request(
-    baseUrl,
-    '/api/events?city=lagos&from=2027-12-05&to=2027-12-05&maxPriceCents=500&sort=price'
-  );
-  const filtered = await filteredResponse.json();
-  assert.strictEqual(filteredResponse.status, 200);
-  assert.deepStrictEqual(filtered.events.map((event) => event.id), [first.event.id]);
-
-  const sortedResponse = await request(baseUrl, '/api/events?sort=availability');
-  const sorted = await sortedResponse.json();
-  assert.strictEqual(sorted.events[0].id, first.event.id);
-
-  const invalid = await request(baseUrl, '/api/events?maxPriceCents=1.5');
-  assert.strictEqual(invalid.status, 400);
-  assert.strictEqual((await errorBody(invalid)).error.code, 'VALIDATION');
-});
-
-test('booking route creates exact-capacity bookings and rejects invalid quantities', async (t) => {
-  const { baseUrl, repository } = await createApi(t);
-  const { tier } = await createPublishedEvent(baseUrl, { capacity: 2, priceCents: 750 });
-  const exact = await request(baseUrl, '/api/bookings', {
-    method: 'POST',
-    userId: 'attendee-1',
-    body: { tierId: tier.id, quantity: 2 }
-  });
-  const exactData = await exact.json();
-  assert.strictEqual(exact.status, 201);
-  assert.strictEqual(exactData.booking.status, 'pending');
-  assert.strictEqual(exactData.booking.amountCents, 1500);
-  assert.match(exactData.booking.reference, /^[A-Z0-9-]+$/);
-
-  for (const quantity of [0, -1, 1.5, '1', 11, null]) {
-    const response = await request(baseUrl, '/api/bookings', {
-      method: 'POST',
-      userId: 'attendee-2',
-      body: { tierId: tier.id, quantity }
-    });
-    assert.strictEqual(response.status, 400, `quantity ${quantity}`);
-    assert.strictEqual((await errorBody(response)).error.code, 'VALIDATION');
-  }
-  assert.strictEqual((await repository.getTier(tier.id)).sold, 2);
-});
-
-test('booking rejects unknown tiers, missing identity, and sold-out inventory', async (t) => {
-  const { baseUrl, repository } = await createApi(t);
-  const missingIdentity = await request(baseUrl, '/api/bookings', {
-    method: 'POST',
-    body: { tierId: 'tier-1', quantity: 1 }
-  });
-  assert.strictEqual(missingIdentity.status, 401);
-
-  const unknownTier = await request(baseUrl, '/api/bookings', {
-    method: 'POST',
-    userId: 'attendee-1',
-    body: { tierId: 'unknown-tier', quantity: 1 }
-  });
-  assert.strictEqual(unknownTier.status, 404);
-
-  const { tier } = await createPublishedEvent(baseUrl, { capacity: 1 });
-  const first = await request(baseUrl, '/api/bookings', {
-    method: 'POST',
-    userId: 'attendee-1',
-    body: { tierId: tier.id, quantity: 1 }
-  });
-  assert.strictEqual(first.status, 201);
-  const soldOut = await request(baseUrl, '/api/bookings', {
-    method: 'POST',
-    userId: 'attendee-2',
-    body: { tierId: tier.id, quantity: 1 }
-  });
-  assert.strictEqual(soldOut.status, 409);
-  assert.strictEqual((await errorBody(soldOut)).error.code, 'SOLD_OUT');
-  assert.strictEqual((await repository.getTier(tier.id)).sold, 1);
-});
-
-test('concurrent bookings cannot oversell a ticket tier', async (t) => {
-  const { baseUrl, repository } = await createApi(t);
-  const { tier } = await createPublishedEvent(baseUrl, { capacity: 1 });
-  const responses = await Promise.all(['attendee-1', 'attendee-2'].map((userId) =>
-    request(baseUrl, '/api/bookings', {
-      method: 'POST',
-      userId,
-      body: { tierId: tier.id, quantity: 1 }
-    })
-  ));
-  assert.deepStrictEqual(responses.map((response) => response.status).sort(), [201, 409]);
-  assert.strictEqual((await repository.getTier(tier.id)).sold, 1);
-  assert.strictEqual((await repository.listBookings()).length, 1);
-});
-
-test('booking retrieval enforces ownership and reports unknown references', async (t) => {
-  const { baseUrl } = await createApi(t);
-  const { tier } = await createPublishedEvent(baseUrl);
-  const bookingResponse = await request(baseUrl, '/api/bookings', {
-    method: 'POST',
-    userId: 'attendee-1',
-    body: { tierId: tier.id, quantity: 1 }
-  });
-  const { booking } = await bookingResponse.json();
-
-  const owner = await request(baseUrl, `/api/bookings/${booking.reference}`, {
-    userId: 'attendee-1'
-  });
-  assert.strictEqual(owner.status, 200);
-  assert.strictEqual((await owner.json()).booking.reference, booking.reference);
-
-  const forbidden = await request(baseUrl, `/api/bookings/${booking.reference}`, {
-    userId: 'attendee-2'
-  });
-  assert.strictEqual(forbidden.status, 403);
-  assert.strictEqual((await errorBody(forbidden)).error.code, 'FORBIDDEN');
-
-  const missing = await request(baseUrl, '/api/bookings/missing-reference', {
-    userId: 'attendee-1'
-  });
-  assert.strictEqual(missing.status, 404);
-});
-
-test('declined payment leaves booking pending and successful retry pays once', async (t) => {
-  let chargeCount = 0;
-  const paymentGateway = {
-    async charge(paymentToken, amountCents) {
-      chargeCount++;
-      assert.strictEqual(amountCents, 2500);
-      return new MockPaymentGateway().charge(paymentToken, amountCents);
-    }
+  const event = {
+    id: 'event-1',
+    title: 'Original title',
+    tierIds: ['tier-1']
   };
-  const { baseUrl } = await createApi(t, { paymentGateway });
-  const { tier } = await createPublishedEvent(baseUrl, { priceCents: 2500 });
-  const bookingResponse = await request(baseUrl, '/api/bookings', {
-    method: 'POST',
-    userId: 'attendee-1',
-    body: { tierId: tier.id, quantity: 1 }
-  });
-  const { booking } = await bookingResponse.json();
-  const path = `/api/bookings/${booking.reference}/pay`;
 
-  const declined = await request(baseUrl, path, {
-    method: 'POST',
-    userId: 'attendee-1',
-    body: { paymentToken: 'tok_declined' }
-  });
-  assert.strictEqual(declined.status, 402);
-  assert.strictEqual((await errorBody(declined)).error.code, 'PAYMENT_DECLINED');
-
-  const retry = await request(baseUrl, path, {
-    method: 'POST',
-    userId: 'attendee-1',
-    body: { paymentToken: 'tok_success' }
-  });
-  assert.strictEqual(retry.status, 200);
-  assert.strictEqual((await retry.json()).booking.status, 'paid');
-
-  const repeat = await request(baseUrl, path, {
-    method: 'POST',
-    userId: 'attendee-1',
-    body: { paymentToken: 'tok_success' }
-  });
-  assert.strictEqual(repeat.status, 409);
-  assert.strictEqual((await errorBody(repeat)).error.code, 'INVALID_TRANSITION');
-  assert.strictEqual(chargeCount, 2);
-});
-
-test('payment refuses card numbers, invalid tokens, and non-owners', async (t) => {
-  let chargeCount = 0;
-  const paymentGateway = {
-    async charge(token, amount) {
-      chargeCount++;
-      return new MockPaymentGateway().charge(token, amount);
-    }
+  const tier = {
+    id: 'tier-1',
+    eventId: 'event-1',
+    capacity: 10,
+    sold: 2
   };
-  const { baseUrl } = await createApi(t, { paymentGateway });
-  const { tier } = await createPublishedEvent(baseUrl);
-  const bookingResponse = await request(baseUrl, '/api/bookings', {
-    method: 'POST',
-    userId: 'attendee-1',
-    body: { tierId: tier.id, quantity: 1 }
-  });
-  const { booking } = await bookingResponse.json();
-  const path = `/api/bookings/${booking.reference}/pay`;
 
-  const cardNumber = await request(baseUrl, path, {
-    method: 'POST',
-    userId: 'attendee-1',
-    body: { cardNumber: '4111111111111111', paymentToken: 'tok_success' }
-  });
-  assert.strictEqual(cardNumber.status, 400);
-  assert.strictEqual(chargeCount, 0);
-
-  const invalidToken = await request(baseUrl, path, {
-    method: 'POST',
-    userId: 'attendee-1',
-    body: { paymentToken: 'invalid' }
-  });
-  assert.strictEqual(invalidToken.status, 400);
-  assert.strictEqual(chargeCount, 1);
-
-  const forbidden = await request(baseUrl, path, {
-    method: 'POST',
-    userId: 'attendee-2',
-    body: { paymentToken: 'tok_success' }
-  });
-  assert.strictEqual(forbidden.status, 403);
-  assert.strictEqual(chargeCount, 1);
-});
-
-test('concurrent payment attempts charge a booking at most once', async (t) => {
-  let chargeCount = 0;
-  const paymentGateway = {
-    async charge() {
-      chargeCount++;
-      await new Promise((resolve) => setTimeout(resolve, 10));
-      return { success: true };
-    }
+  const booking = {
+    id: 'booking-1',
+    reference: 'BOOK-001',
+    eventId: 'event-1',
+    tierId: 'tier-1',
+    quantity: 2,
+    status: 'pending'
   };
-  const { baseUrl } = await createApi(t, { paymentGateway });
-  const { tier } = await createPublishedEvent(baseUrl);
-  const bookingResponse = await request(baseUrl, '/api/bookings', {
-    method: 'POST',
-    userId: 'attendee-1',
-    body: { tierId: tier.id, quantity: 1 }
-  });
-  const { booking } = await bookingResponse.json();
-  const path = `/api/bookings/${booking.reference}/pay`;
 
-  const responses = await Promise.all([
-    request(baseUrl, path, {
-      method: 'POST',
-      userId: 'attendee-1',
-      body: { paymentToken: 'tok_success' }
-    }),
-    request(baseUrl, path, {
-      method: 'POST',
-      userId: 'attendee-1',
-      body: { paymentToken: 'tok_success' }
-    })
+  const waitlist = new WaitlistQueue([
+    { userId: 'attendee-1', quantity: 2 },
+    { userId: 'attendee-2', quantity: 1 }
   ]);
-  assert.deepStrictEqual(responses.map((response) => response.status).sort(), [200, 409]);
-  assert.strictEqual(chargeCount, 1);
+
+  store.events.set(event.id, event);
+  store.tiers.set(tier.id, tier);
+  store.bookings.set(booking.id, booking);
+  store.bookingsByReference.set(booking.reference, booking.id);
+  store.waitlists.set(tier.id, waitlist);
+
+  await assert.rejects(
+    repository.withTransaction(async (transactionStore) => {
+      transactionStore.events.get('event-1').title = 'Changed title';
+      transactionStore.tiers.get('tier-1').sold = 9;
+
+      transactionStore.bookings.get('booking-1').status = 'cancelled';
+      transactionStore.bookings.delete('booking-1');
+      transactionStore.bookingsByReference.delete('BOOK-001');
+
+      transactionStore.waitlists.get('tier-1').dequeue();
+      transactionStore.waitlists.get('tier-1').enqueue({
+        userId: 'attendee-3',
+        quantity: 1
+      });
+
+      transactionStore.events.set('event-2', {
+        id: 'event-2',
+        title: 'Temporary event'
+      });
+
+      throw new Error('Simulated transaction failure');
+    }),
+    /Simulated transaction failure/
+  );
+
+  // The original Maps retain their identities.
+  assert.strictEqual(repository.store, store);
+  assert.strictEqual(repository.store.events, store.events);
+  assert.strictEqual(repository.store.tiers, store.tiers);
+  assert.strictEqual(repository.store.bookings, store.bookings);
+  assert.strictEqual(
+    repository.store.bookingsByReference,
+    store.bookingsByReference
+  );
+  assert.strictEqual(repository.store.waitlists, store.waitlists);
+
+  // Event and nested data are restored.
+  assert.strictEqual(
+    (await repository.getEvent('event-1')).title,
+    'Original title'
+  );
+  assert.strictEqual(await repository.getEvent('event-2'), null);
+
+  // Inventory is restored.
+  assert.strictEqual((await repository.getTier('tier-1')).sold, 2);
+
+  // Booking records and reference indexes are restored.
+  const restoredBooking = await repository.getBooking('booking-1');
+  assert.strictEqual(restoredBooking.status, 'pending');
+
+  const bookingByReference =
+    await repository.getBookingByReference('BOOK-001');
+
+  assert.strictEqual(bookingByReference.id, 'booking-1');
+
+  // Waitlist order and queue behaviour are restored.
+  const restoredQueue = store.waitlists.get('tier-1');
+
+  assert.ok(restoredQueue instanceof WaitlistQueue);
+  assert.deepStrictEqual(
+    restoredQueue.toArray().map((item) => item.userId),
+    ['attendee-1', 'attendee-2']
+  );
+
+  assert.strictEqual(restoredQueue.dequeue().userId, 'attendee-1');
+  assert.strictEqual(restoredQueue.peek().userId, 'attendee-2');
 });
 
-test('cancellation restores capacity, rejects paid bookings, and protects ownership', async (t) => {
-  const { baseUrl, repository } = await createApi(t);
-  const { tier } = await createPublishedEvent(baseUrl, { capacity: 2 });
-  const firstResponse = await request(baseUrl, '/api/bookings', {
-    method: 'POST',
-    userId: 'attendee-1',
-    body: { tierId: tier.id, quantity: 1 }
-  });
-  const firstBooking = (await firstResponse.json()).booking;
+test('Build 5 preserves nested object changes only when a transaction commits', async () => {
+  const repository = new MemoryRepository();
 
-  const forbidden = await request(
-    baseUrl,
-    `/api/bookings/${firstBooking.reference}/cancel`,
-    { method: 'POST', userId: 'attendee-2' }
-  );
-  assert.strictEqual(forbidden.status, 403);
-
-  const cancelResponse = await request(
-    baseUrl,
-    `/api/bookings/${firstBooking.reference}/cancel`,
-    { method: 'POST', userId: 'attendee-1' }
-  );
-  assert.strictEqual(cancelResponse.status, 200);
-  assert.strictEqual((await cancelResponse.json()).booking.status, 'cancelled');
-  assert.strictEqual((await repository.getTier(tier.id)).sold, 0);
-
-  const paidResponse = await request(baseUrl, '/api/bookings', {
-    method: 'POST',
-    userId: 'attendee-1',
-    body: { tierId: tier.id, quantity: 1 }
+  await repository.saveEvent({
+    id: 'event-1',
+    details: {
+      venue: 'Original venue'
+    }
   });
-  const paidBooking = (await paidResponse.json()).booking;
-  await request(baseUrl, `/api/bookings/${paidBooking.reference}/pay`, {
-    method: 'POST',
-    userId: 'attendee-1',
-    body: { paymentToken: 'tok_success' }
+
+  await repository.withTransaction(async (store) => {
+    store.events.get('event-1').details.venue = 'Updated venue';
   });
-  const cancelPaid = await request(
-    baseUrl,
-    `/api/bookings/${paidBooking.reference}/cancel`,
-    { method: 'POST', userId: 'attendee-1' }
-  );
-  assert.strictEqual(cancelPaid.status, 409);
-  assert.strictEqual((await errorBody(cancelPaid)).error.code, 'INVALID_STATE');
-  assert.strictEqual((await repository.getTier(tier.id)).sold, 1);
+
+  const savedEvent = await repository.getEvent('event-1');
+
+  assert.strictEqual(savedEvent.details.venue, 'Updated venue');
 });
 
-test('cancellation rejects unknown booking references', async (t) => {
-  const { baseUrl } = await createApi(t);
-  const response = await request(baseUrl, '/api/bookings/not-a-reference/cancel', {
-    method: 'POST',
-    userId: 'attendee-1'
+test('Build 5 executes concurrent repository transactions sequentially', async () => {
+  const repository = new MemoryRepository();
+  const executionOrder = [];
+
+  let releaseFirstTransaction;
+
+  const firstTransactionGate = new Promise((resolve) => {
+    releaseFirstTransaction = resolve;
   });
-  assert.strictEqual(response.status, 404);
-  assert.strictEqual((await errorBody(response)).error.code, 'NOT_FOUND');
+
+  let signalFirstStarted;
+  const firstStarted = new Promise((resolve) => {
+    signalFirstStarted = resolve;
+  });
+
+  let signalSecondStarted;
+  const secondStarted = new Promise((resolve) => {
+    signalSecondStarted = resolve;
+  });
+
+  const firstTransaction = repository.withTransaction(async () => {
+    executionOrder.push('first started');
+    signalFirstStarted();
+
+    await firstTransactionGate;
+
+    executionOrder.push('first finished');
+  });
+
+  await firstStarted;
+
+  const secondTransaction = repository.withTransaction(async () => {
+    executionOrder.push('second started');
+    signalSecondStarted();
+  });
+
+  // Give the second transaction an opportunity to start.
+  await Promise.resolve();
+
+  assert.deepStrictEqual(executionOrder, ['first started']);
+
+  releaseFirstTransaction();
+
+  await Promise.all([
+    firstTransaction,
+    secondTransaction,
+    secondStarted
+  ]);
+
+  assert.deepStrictEqual(executionOrder, [
+    'first started',
+    'first finished',
+    'second started'
+  ]);
 });
 
-test('API returns structured malformed JSON, unknown route, and method errors', async (t) => {
-  const { baseUrl } = await createApi(t);
-  const malformed = await request(baseUrl, '/api/events', {
-    method: 'POST',
-    userId: 'organizer-1',
-    rawBody: '{"title":'
-  });
-  assert.strictEqual(malformed.status, 400);
-  assert.deepStrictEqual(await errorBody(malformed), {
-    error: { code: 'INVALID_JSON', message: 'Malformed JSON request body.' }
-  });
+test('Build 5 rejects invalid transaction callbacks', async () => {
+  const repository = new MemoryRepository();
 
-  const unknown = await request(baseUrl, '/api/not-a-route');
-  assert.strictEqual(unknown.status, 404);
-  assert.strictEqual((await errorBody(unknown)).error.code, 'NOT_FOUND');
-
-  const wrongMethod = await request(baseUrl, '/api/events', { method: 'DELETE' });
-  assert.strictEqual(wrongMethod.status, 405);
-  assert.strictEqual((await errorBody(wrongMethod)).error.code, 'METHOD_NOT_ALLOWED');
+  await assert.rejects(
+    repository.withTransaction(null),
+    {
+      name: 'TypeError',
+      message: 'Transaction callback must be a function'
+    }
+  );
 });

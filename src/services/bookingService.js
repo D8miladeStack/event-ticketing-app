@@ -41,18 +41,31 @@ export class BookingService {
     this.bookingOperations = new Map();
   }
 
+
   async createBooking(userId, input) {
     const attendeeId = requireUserId(userId);
     requireBookingObject(input);
-    const store = await this.repository.getDomainStore();
-    const tier = await this.repository.getTier(input.tierId);
-    if (!tier) {
-      throw new DomainError('NOT_FOUND', 'Ticket tier not found.');
-    }
-    const booking = bookTickets(store, tier.eventId, tier.id, input.quantity);
-    booking.userId = attendeeId;
-    await this.repository.saveBooking(booking);
-    return toApiBooking(booking);
+
+    return this.repository.withTransaction(async (store) => {
+      const tier = store.tiers.get(input.tierId);
+
+      if (!tier) {
+        throw new DomainError('NOT_FOUND', 'Ticket tier not found.');
+      }
+
+      const booking = bookTickets(
+        store,
+        tier.eventId,
+        tier.id,
+        input.quantity
+      );
+
+      booking.userId = attendeeId;
+
+      await this.repository.saveBooking(booking);
+
+      return toApiBooking(booking);
+    });
   }
 
   async getBooking(userId, reference) {
@@ -65,44 +78,65 @@ export class BookingService {
     return this.#withBookingOperation(reference, async () => {
       const attendeeId = requireUserId(userId);
       const booking = await this.#ownedBooking(attendeeId, reference);
+
       assertTransition(booking.status, 'paid');
+
       if (typeof paymentToken !== 'string' || paymentToken.trim() === '') {
         throw validationError('paymentToken is required.');
       }
 
-      const result = await this.paymentGateway.charge(paymentToken, booking.amountCents);
+      // Keep external I/O outside the repository transaction lock.
+      const result = await this.paymentGateway.charge(
+        paymentToken,
+        booking.amountCents
+      );
+
       if (!result || typeof result.success !== 'boolean') {
         throw new DomainError(
           'PAYMENT_GATEWAY_ERROR',
           'The payment gateway returned an invalid response.'
         );
       }
+
       if (result.success === false) {
         throw new DomainError('PAYMENT_DECLINED', 'The mock payment was declined.');
       }
 
-      assertTransition(booking.status, 'paid');
-      booking.status = 'paid';
-      await this.repository.saveBooking(booking);
-      return toApiBooking(booking);
+      return this.repository.withTransaction(async () => {
+        const currentBooking = await this.#ownedBooking(attendeeId, reference);
+
+        assertTransition(currentBooking.status, 'paid');
+        currentBooking.status = 'paid';
+
+        await this.repository.saveBooking(currentBooking);
+
+        return toApiBooking(currentBooking);
+      });
     });
   }
 
   async cancelBooking(userId, reference) {
     return this.#withBookingOperation(reference, async () => {
       const attendeeId = requireUserId(userId);
-      const booking = await this.#ownedBooking(attendeeId, reference);
-      assertTransition(booking.status, 'cancelled');
 
-      const store = await this.repository.getDomainStore();
-      const result = cancelBooking(store, booking.reference);
-      await this.repository.saveBooking(result.booking);
-      for (const promotedBooking of result.promotedBookings) {
-        await this.repository.saveBooking(promotedBooking);
-      }
-      return toApiBooking(result.booking);
+      return this.repository.withTransaction(async (store) => {
+        const booking = await this.#ownedBooking(attendeeId, reference);
+
+        assertTransition(booking.status, 'cancelled');
+
+        const result = cancelBooking(store, booking.reference);
+
+        await this.repository.saveBooking(result.booking);
+
+        for (const promotedBooking of result.promotedBookings) {
+          await this.repository.saveBooking(promotedBooking);
+        }
+
+        return toApiBooking(result.booking);
+      });
     });
   }
+
 
   async #ownedBooking(userId, reference) {
     const booking = await this.repository.getBookingByReference(reference);

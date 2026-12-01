@@ -89,47 +89,53 @@ export class EventService {
   async createEvent(userId, input) {
     const organizerId = requireUserId(userId);
     requireObject(input, 'Event');
-    const store = await this.repository.getDomainStore();
-    const event = createEvent(store, {
-      title: input.title,
-      city: input.city,
-      venue: input.venue,
-      date: input.startsAt
+    return this.repository.withTransaction(async (store) => {
+      const event = createEvent(store, {
+        title: input.title,
+        city: input.city,
+        venue: input.venue,
+        date: input.startsAt
+      });
+      event.organizerId = organizerId;
+      await this.repository.saveEvent(event);
+      return toApiEvent(event, await this.repository.listTiersForEvent(event.id));
     });
-    event.organizerId = organizerId;
-    await this.repository.saveEvent(event);
-    return toApiEvent(event, await this.repository.listTiersForEvent(event.id));
   }
 
   async addTicketTier(userId, eventId, input) {
     const organizerId = requireUserId(userId);
     requireObject(input, 'Ticket tier');
-    const event = await this.#ownedEvent(organizerId, eventId);
-    const store = await this.repository.getDomainStore();
-    const tier = addTicketTier(store, eventId, {
-      name: input.name,
-      priceCents: input.priceCents,
-      capacity: input.capacity
+    return this.repository.withTransaction(async (store) => {
+      const event = await this.#ownedEvent(organizerId, eventId);
+      const tier = addTicketTier(store, eventId, {
+        name: input.name,
+        priceCents: input.priceCents,
+        capacity: input.capacity
+      });
+      await this.repository.saveTier(tier);
+      await this.repository.saveEvent(event);
+      return toApiTier(tier);
     });
-    await this.repository.saveTier(tier);
-    await this.repository.saveEvent(event);
-    return toApiTier(tier);
   }
 
   async publishEvent(userId, eventId) {
     const organizerId = requireUserId(userId);
-    const event = await this.#ownedEvent(organizerId, eventId);
-    publishEvent(await this.repository.getDomainStore(), eventId);
-    await this.repository.saveEvent(event);
-    return toApiEvent(event, await this.repository.listTiersForEvent(eventId));
+    return this.repository.withTransaction(async (store) => {
+      const event = await this.#ownedEvent(organizerId, eventId);
+      publishEvent(store, eventId);
+      await this.repository.saveEvent(event);
+      return toApiEvent(event, await this.repository.listTiersForEvent(eventId));
+    });
   }
 
   async unpublishEvent(userId, eventId) {
     const organizerId = requireUserId(userId);
-    const event = await this.#ownedEvent(organizerId, eventId);
-    unpublishEvent(await this.repository.getDomainStore(), eventId);
-    await this.repository.saveEvent(event);
-    return toApiEvent(event, await this.repository.listTiersForEvent(eventId));
+    return this.repository.withTransaction(async (store) => {
+      const event = await this.#ownedEvent(organizerId, eventId);
+      unpublishEvent(store, eventId);
+      await this.repository.saveEvent(event);
+      return toApiEvent(event, await this.repository.listTiersForEvent(eventId));
+    });
   }
 
   async searchPublishedEvents(query) {

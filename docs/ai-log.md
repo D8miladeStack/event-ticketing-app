@@ -26,3 +26,13 @@ document. The explicit local assumptions are recorded in
   was awaiting a result. Booking mutations are now serialized per reference so
   a successful payment cannot be charged twice and payment/cancellation cannot
   race into conflicting booking states.
+
+## Build 5 transactions
+
+- Repository transactions snapshot all five store collections, serialize
+  concurrent transactions, and restore collection Map identities, nested data,
+  booking indexes, and FIFO waitlists after failures.
+- Booking and event service mutations now use repository transactions. Payment
+  gateway I/O remains outside the global transaction lock because local rollback
+  cannot reverse an external charge; production use requires idempotency and
+  reconciliation.

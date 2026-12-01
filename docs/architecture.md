@@ -1,4 +1,4 @@
-# Build 4 Architecture
+# Build 5 Architecture
 
 ## Layered architecture
 
@@ -19,7 +19,25 @@ flowchart TB
 
 The Build 4 HTTP server uses Node's built-in `http` module and the project's
 router. The separate Build 1 Express server and its JSON-file persistence remain
-unchanged. Build 4 repositories are in-memory and reset when the process exits.
+unchanged. Build 4/5 repositories are in-memory and reset when the process
+exits.
+
+## In-memory transactions
+
+`MemoryRepository.withTransaction` serializes transaction callbacks for the
+shared repository instance. It snapshots all store collections before running
+a callback and restores their contents on failure while retaining the original
+collection Maps. Waitlists are rebuilt in their original FIFO order after a
+rollback. Event creation, tier creation, publication changes, booking creation
+and cancellation, and payment-status persistence use this boundary so changes
+to related records are committed or rolled back together. The transaction lock
+is process-local and does not coordinate separate server processes.
+
+Payment gateway I/O is deliberately outside this lock. A successful external
+charge cannot be undone if saving the local paid status subsequently fails.
+A production gateway integration should send an idempotency key tied to the
+booking/payment attempt and reconcile gateway charges against local booking
+statuses, including uncertain or interrupted outcomes.
 
 ## Data model
 
@@ -102,11 +120,16 @@ sequenceDiagram
 
   Caller->>HTTP: JSON request + x-user-id
   HTTP->>Service: Parsed input + caller identity
-  Service->>Repository: Read current records
-  Service->>Domain: Apply domain rule
-  Service->>Gateway: Payment token + amount (payment only)
-  Gateway-->>Service: Mock payment result
-  Service->>Repository: Save changed records
+  alt Event, booking creation, or cancellation
+    Service->>Repository: Begin transaction and read records
+    Service->>Domain: Apply domain rule
+    Service->>Repository: Save changes and commit, or roll back on failure
+  else Payment
+    Service->>Repository: Read booking without transaction
+    Service->>Gateway: Charge request
+    Gateway-->>Service: Mock payment result
+    Service->>Repository: Begin transaction and save payment status
+  end
   Service-->>HTTP: Result
   HTTP-->>Caller: Structured JSON response
 ```
