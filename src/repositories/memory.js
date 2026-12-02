@@ -77,6 +77,8 @@ export class MemoryRepository {
         bookings: this.store.bookings,
         bookingsByReference: this.store.bookingsByReference,
         waitlists: this.store.waitlists,
+        offers: this.store.offers,
+        refundAttempts: this.store.refundAttempts,
         users: this.#users,
         userIdsByEmail: this.#userIdsByEmail
       };
@@ -113,6 +115,8 @@ export class MemoryRepository {
         this.store.bookings = collections.bookings;
         this.store.bookingsByReference = collections.bookingsByReference;
         this.store.waitlists = collections.waitlists;
+        this.store.offers = collections.offers;
+        this.store.refundAttempts = collections.refundAttempts;
         this.#users = collections.users;
         this.#userIdsByEmail = collections.userIdsByEmail;
 
@@ -123,6 +127,8 @@ export class MemoryRepository {
           collections.bookingsByReference,
           snapshot.bookingsByReference
         );
+        this.#restoreMap(collections.offers, snapshot.offers);
+        this.#restoreMap(collections.refundAttempts, snapshot.refundAttempts);
         this.#restoreMap(collections.users, usersSnapshot);
         this.#restoreMap(collections.userIdsByEmail, userIdsByEmailSnapshot);
         this.#consumedInvites = consumedInvitesSnapshot;

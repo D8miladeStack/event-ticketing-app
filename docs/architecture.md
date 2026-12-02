@@ -22,9 +22,9 @@ flowchart TB
 - Repositories may access the in-memory store; they may not make business decisions or call services, domain rules, or routes.
 - The Map-backed store holds process-local state and has no dependencies on higher layers.
 
-The Build 4/7 HTTP server uses Node's built-in `http` module and the project's
+The Build 4/7/8 HTTP server uses Node's built-in `http` module and the project's
 router. The separate Build 1 Express server and its JSON-file persistence remain
-unchanged. Event and booking state in the Build 4/5/7 repository remains
+unchanged. Event and booking state in the Build 4/5/7/8 repository remains
 in-memory and resets when the process exits. Build 7 additionally persists
 users and revoked token IDs in SQLite. Privileged invitation consumption remains
 process-local.
@@ -32,20 +32,25 @@ process-local.
 ## In-memory transactions
 
 `MemoryRepository.withTransaction` serializes transaction callbacks for the
-shared repository instance. It snapshots all domain-store collections and the
-repository-private user and email-index Maps before running a callback, and
-restores their contents on failure while retaining the original Map identities.
-Waitlists are rebuilt in their original FIFO order after a rollback. Event
-creation, tier creation, publication changes, booking creation and cancellation,
-and payment-status persistence use this boundary so changes to related records
-are committed or rolled back together. The transaction lock is process-local
-and does not coordinate separate server processes.
+shared repository instance. It snapshots all domain-store collections,
+including bookings, FIFO waitlists, active offers, and refund-attempt records,
+and the repository-private user and email-index Maps before running a callback.
+It restores their contents on failure while retaining the original Map
+identities. Waitlists are rebuilt in their original FIFO order after a rollback.
+Event creation, tier creation, publication changes, booking creation and
+cancellation, offer acceptance/expiry, and payment-status persistence use this
+boundary so changes to related records are committed or rolled back together.
+The transaction lock is process-local and does not coordinate separate server
+processes.
 
-Payment gateway I/O is deliberately outside this lock. A successful external
-charge cannot be undone if saving the local paid status subsequently fails.
-A production gateway integration should send an idempotency key tied to the
-booking/payment attempt and reconcile gateway charges against local booking
-statuses, including uncertain or interrupted outcomes.
+Payment and refund gateway I/O is deliberately outside the repository
+transaction lock. Refund attempts use a stable booking-reference idempotency
+key, and the mock gateway returns the original result for a repeated key and
+amount. A successful external operation cannot be rolled back if saving local
+state subsequently fails; the in-memory attempt record allows an in-process
+refund retry but is not durable across restarts. A production integration
+requires gateway-supported idempotency and reconciliation of uncertain
+charges/refunds against durable booking records.
 
 ## Data model
 
@@ -119,10 +124,10 @@ reverse proxy and `SECURE_COOKIES=true`. Client-side role checks only affect
 presentation; API guards enforce permissions.
 
 The user repository, email uniqueness index, and revocation list use SQLite for
-Build 7 auth persistence. Privileged invite consumption and event/booking state
-remain process-local. Do not run multiple Build 7 instances behind a load
-balancer: SQLite is shared for identities and revocations, while invitations,
-events, and bookings are not shared.
+Build 7 auth persistence. Privileged invite consumption and Build 8 event,
+booking, waitlist, offer, and refund-attempt state remain process-local. Do not
+run multiple instances behind a load balancer: SQLite is shared for identities
+and revocations, while invitations and ticketing state are not shared.
 
 ## Booking lifecycle
 
@@ -139,11 +144,20 @@ stateDiagram-v2
   checked_in --> [*]
 ```
 
-`cancelled`, `refunded`, and `checked_in` are terminal states. Build 4 exposes
-payment (`pending` to `paid`) and unpaid cancellation (`pending` to
-`cancelled`); refund and check-in transitions exist in the domain state machine
-but do not have API operations in this build. A paid booking cannot be
-cancelled through the Build 4 API.
+`cancelled`, `refunded`, and `checked_in` are terminal states. Build 8 exposes
+payment (`pending` to `paid`), pending cancellation (`pending` to `cancelled`),
+and paid cancellation with a successful refund (`paid` to `refunded`). Timed
+waitlist offers reserve inventory; accepting an offer creates a pending booking
+with the configured payment hold, rather than marking it paid without a
+payment operation. Offer and booking expirations release their reservations
+and process the FIFO queue. Hold and offer durations are configurable with
+`BOOKING_HOLD_MS` and `WAITLIST_OFFER_MS`; both default to 15 minutes.
+
+Event/booking state, offers, refund attempts, and operation locks are
+process-local. Only auth identity and token revocation data use SQLite. Running
+multiple server processes can therefore split ticket inventory and offers;
+the application must remain single-process until shared durable storage and
+cross-process transaction/locking are introduced.
 
 ## Build 7 request flow
 

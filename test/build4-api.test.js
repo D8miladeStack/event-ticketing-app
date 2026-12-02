@@ -8,6 +8,9 @@ import { MemoryRepository } from '../src/repositories/memory.js';
 import { AuthService } from '../src/services/authService.js';
 import { BookingService } from '../src/services/bookingService.js';
 import { EventService } from '../src/services/eventService.js';
+import { WaitlistService } from '../src/services/waitlistService.js';
+import { SeatService } from '../src/services/seatService.js';
+import { OperationLock } from '../src/lib/operationLock.js';
 
 const TEST_SECRET = 'build-7-test-signing-secret-with-enough-bytes';
 const TEST_PASSWORD_HASH = await hashPassword('test suite password');
@@ -18,7 +21,15 @@ async function createApi(t, { paymentGateway = new MockPaymentGateway() } = {}) 
   const tokenService = new TokenService({ secret: TEST_SECRET });
   const authService = new AuthService({ repository, tokenService });
   const eventService = new EventService({ repository });
-  const bookingService = new BookingService({ repository, paymentGateway });
+  const operationLock = new OperationLock();
+  const seatService = new SeatService({ repository });
+  const waitlistService = new WaitlistService({ repository });
+  const bookingService = new BookingService({
+    repository,
+    paymentGateway,
+    seatService,
+    operationLock
+  });
   const server = await startServer({
     port: 0,
     host: '127.0.0.1',
@@ -28,7 +39,9 @@ async function createApi(t, { paymentGateway = new MockPaymentGateway() } = {}) 
       tokenService,
       authService,
       eventService,
-      bookingService
+      bookingService,
+      waitlistService,
+      seatService
     }
   });
   t.after(() => new Promise((resolve, reject) => {
@@ -571,7 +584,51 @@ test('concurrent payment attempts charge a booking at most once', async (t) => {
   assert.strictEqual(chargeCount, 1);
 });
 
-test('cancellation restores capacity, rejects paid bookings, and protects ownership', async (t) => {
+test('authenticated attendee can accept a waitlist offer and pay its pending booking', async (t) => {
+  const { baseUrl } = await createApi(t);
+  const { tier } = await createPublishedEvent(baseUrl, { capacity: 1 });
+  const bookingResponse = await request(baseUrl, '/api/bookings', {
+    method: 'POST',
+    userId: 'attendee-1',
+    body: { tierId: tier.id, quantity: 1 }
+  });
+  const { booking } = await bookingResponse.json();
+  const joined = await request(baseUrl, '/api/waitlist', {
+    method: 'POST',
+    userId: 'attendee-2',
+    body: { tierId: tier.id }
+  });
+  assert.equal(joined.status, 201);
+
+  const cancelled = await request(baseUrl, `/api/bookings/${booking.reference}/cancel`, {
+    method: 'POST',
+    userId: 'attendee-1'
+  });
+  assert.equal(cancelled.status, 200);
+  const offersResponse = await request(baseUrl, '/api/waitlist/offers', {
+    userId: 'attendee-2'
+  });
+  const { offers } = await offersResponse.json();
+  assert.equal(offers.length, 1);
+
+  const acceptResponse = await request(baseUrl, `/api/waitlist/offers/${offers[0].id}/accept`, {
+    method: 'POST',
+    userId: 'attendee-2'
+  });
+  assert.equal(acceptResponse.status, 200);
+  const accepted = await acceptResponse.json();
+  assert.equal(accepted.booking.status, 'pending');
+
+  const paymentResponse = await request(baseUrl, `/api/bookings/${accepted.booking.reference}/pay`, {
+    method: 'POST',
+    userId: 'attendee-2',
+    body: { paymentToken: 'tok_success' }
+  });
+  assert.equal(paymentResponse.status, 200);
+  assert.equal((await paymentResponse.json()).booking.status, 'paid');
+});
+
+test('cancellation restores capacity, refunds paid bookings, and protects ownership', async (t) => {
   const { baseUrl, repository } = await createApi(t);
   const { tier } = await createPublishedEvent(baseUrl, { capacity: 2 });
   const firstResponse = await request(baseUrl, '/api/bookings', {
@@ -613,9 +670,11 @@ test('cancellation restores capacity, rejects paid bookings, and protects owners
     `/api/bookings/${paidBooking.reference}/cancel`,
     { method: 'POST', userId: 'attendee-1' }
   );
-  assert.strictEqual(cancelPaid.status, 409);
-  assert.strictEqual((await errorBody(cancelPaid)).error.code, 'INVALID_STATE');
-  assert.strictEqual((await repository.getTier(tier.id)).sold, 1);
+  assert.strictEqual(cancelPaid.status, 200);
+  const paidCancellation = await cancelPaid.json();
+  assert.strictEqual(paidCancellation.booking.status, 'refunded');
+  assert.strictEqual(paidCancellation.refund.refundCents, paidCancellation.booking.amountCents);
+  assert.strictEqual((await repository.getTier(tier.id)).sold, 0);
 });
 
 test('cancellation rejects unknown booking references', async (t) => {

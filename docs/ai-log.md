@@ -154,3 +154,106 @@ document. The explicit local assumptions are recorded in
 - SQLite is experimental in the installed Node.js runtime and emitted
   `ExperimentalWarning` during tests. The complete suite, syntax checks, and
   `git diff --check` must be rerun after this change.
+
+## Build 8 cancellation, expiry, and waitlist offers
+
+- The prompt required refund policy, paid cancellation, hold expiry, FIFO
+  waitlists, timed seat offers, frontend workflows, and Build 8 tests. Existing
+  Map-backed inventory and serialized repository transactions were retained.
+- Added `calculateRefund`, fixed and system clock abstractions, cancellation
+  refunds through the existing mock gateway, booking hold deadlines,
+  maintenance execution, waitlist registration, and timed offer services.
+- Initial integration exposed a stale Build 4 test that required paid
+  cancellation to fail; it was corrected because the Build 8 user story
+  explicitly requires paid cancellations and refunds.
+- Initial implementation also allowed legacy promotion logic to hide a
+  save-failure regression. The pending-cancellation path was restored so
+  existing Build 5 rollback coverage remains meaningful.
+- The implementation is currently process-local because the repository and
+  waitlist offer collections remain in memory. Multi-process database
+  transaction coordination and durable gateway reconciliation remain outside
+  the available course architecture.
+- The instructor's Build 8, milestone, Build 7, and debugging-exercise Markdown
+  files were not present in this checkout. The supplied pasted requirements
+  were used instead, and the missing debugging exercise cannot be claimed as
+  reproduced or completed.
+
+## Build 8 audit defect corrections
+
+- Corrected tickets-page rendering so booking cards and active waitlist offers
+  are replaced together after a refresh. Added a per-offer countdown interval
+  and interval cleanup on ticket-list refresh.
+- Added a shared operation lock for payment, cancellation, refund, and
+  maintenance actions. The lock is process-local and serializes only operations
+  in the current server process.
+- Added persisted in-memory refund attempts with a reference-derived
+  idempotency key. A completed attempt is reused, gateway failures remain
+  `gateway_failed`, and no seat or booking state is released while refund
+  processing fails.
+- Added waitlist quantity defaults. Omitted quantity is one; supplied quantities
+  remain validated from one to ten.
+- Offer acceptance converts the reserved seats into one pending booking; it no
+  longer marks the booking paid without a charge. The attendee uses the
+  existing authenticated payment route to complete payment.
+- Added refund gateway failure tests and verified paid status/inventory remain
+  unchanged when the gateway fails.
+- Made configurable hold durations part of booking creation and maintenance.
+  Both now use the injected clock and exact hold-deadline timestamps.
+- Extended offer creation to allocate multiple fitting FIFO entries from one
+  released-capacity event.
+- Fixed expiry-on-accept so the offer expiry and seat release commit before
+  `OFFER_EXPIRED` is returned; the next eligible attendee is promoted in that
+  same transaction.
+- Added stable, amount-bound mock refund idempotency and covered retry after a
+  local booking-save failure. A successful external refund is not sent again
+  when the local booking update is retried.
+- Applied the same configured hold duration to direct bookings, legacy FIFO
+  promotion, accepted offers, payment deadline checks, and maintenance. The
+  server accepts `BOOKING_HOLD_MS` and `WAITLIST_OFFER_MS`.
+- Maintenance and offer expiry now isolate per-record failures, log errors,
+  and continue processing other expired records. Paid and pending cancellation
+  both release inventory to the appropriate legacy or timed FIFO queue.
+- Kept legacy and authenticated waitlist entries distinct during promotion,
+  and reject a second registration while the attendee has an active offer.
+- Updated the architecture and README to describe Build 8 cancellation,
+  accepted-offer payment, process-local locks/state, configuration, and the
+  limits of the mock gateway.
+- Documented that event, booking, waitlist, offer, refund-attempt, and
+  operation-lock state is process-local. Cross-process locking and durable
+  shared persistence are not provided.
+- Added focused tests for exact hold expiry, refund failure, refund retry,
+  configured clock usage, default waitlist quantity, multiple FIFO offers,
+  expiry-on-accept, mixed legacy/Build 8 FIFO handling, per-record maintenance
+  failures, payment/maintenance coordination, and paid-refund promotion.
+- Added frontend tests proving both booking/offer rendering and a countdown
+  ticking to zero, plus an authenticated API test that accepts an offer and
+  pays the resulting pending booking.
+- Files changed for the Build 8 implementation/corrections: `README.md`,
+  `docs/ai-log.md`, `docs/architecture.md`, `public/js/api.js`,
+  `public/js/pages/event.js`, `public/js/pages/tickets.js`, `src/config.js`,
+  `src/domain/inventory.js`, `src/domain/refundPolicy.js`,
+  `src/http/apiRoutes.js`, `src/http/app.js`, `src/jobs/maintenance.js`,
+  `src/lib/clock.js`, `src/lib/mockPaymentGateway.js`,
+  `src/lib/operationLock.js`, `src/repositories/memory.js`, `src/server.js`,
+  `src/services/bookingService.js`, `src/services/eventService.js`,
+  `src/services/seatService.js`, `src/services/waitlistService.js`,
+  `test/build3.test.js`, `test/build4-api.test.js`, `test/build6-ui.test.js`,
+  and `test/build8.test.js`. `package-lock.json` also has the Node engine
+  metadata written during the earlier dependency install.
+- Focused verification passed: `node --test test\\build8.test.js
+  test\\build4-api.test.js test\\build6-ui.test.js test\\build3.test.js`
+  (61 passed, 0 failed). Full verification passed: `npm.cmd test` (176 passed,
+  0 failed). `node --check` passed for all 59 JavaScript files under `src/`,
+  `public/`, `test/`, and `scripts/`; `git diff --check` passed. After the final
+  store-shape validation, `node --test test\\build8.test.js test\\domain.test.js`
+  passed (46 tests, 0 failed), and the all-files syntax and diff checks passed
+  again.
+
+Known limitations:
+- External gateway calls cannot participate in a database transaction.
+  The in-memory refund-attempt record is not durable across process restarts.
+- The repository and all waitlist/offer collections reset across server restarts.
+- Process-local locks do not coordinate multiple server processes.
+- The countdown is browser-side and informational; server offer deadlines remain
+  authoritative.
+- The instructor debugging exercise remains unavailable locally and upstream.

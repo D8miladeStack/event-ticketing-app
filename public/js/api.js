@@ -115,6 +115,29 @@ export function cancelBooking(reference) {
   );
 }
 
+export function previewCancellation(reference) {
+  return apiRequest(
+    `/api/bookings/${encodeURIComponent(reference)}/refund-preview`
+  );
+}
+
+export function joinWaitlist(tierId, quantity = 1) {
+  return apiRequest('/api/waitlist', {
+    method: 'POST',
+    body: { tierId, quantity }
+  });
+}
+
+export function listWaitlistOffers() {
+  return apiRequest('/api/waitlist/offers');
+}
+
+export function acceptWaitlistOffer(offerId) {
+  return apiRequest(`/api/waitlist/offers/${encodeURIComponent(offerId)}/accept`, {
+    method: 'POST'
+  });
+}
+
 export function signup(input) {
   return apiRequest('/api/auth/signup', {
     method: 'POST',

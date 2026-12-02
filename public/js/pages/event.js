@@ -1,4 +1,4 @@
-import { createBooking, getEvent, pay } from '../api.js';
+import { createBooking, getEvent, joinWaitlist, pay } from '../api.js';
 import { el, formatPrice } from '../ui.js';
 
 const dateFormatter = new Intl.DateTimeFormat('en-NG', {
@@ -53,7 +53,7 @@ function eventHeader(event) {
   ]);
 }
 
-function tierCard(tier, onBook) {
+function tierCard(tier, onBook, onJoinWaitlist) {
   const soldOut = tier.seatsLeft <= 0;
   const quantityId = `quantity-${tier.id}`;
   const status = el('p', {
@@ -89,7 +89,12 @@ function tierCard(tier, onBook) {
       className: 'button button-primary',
       type: 'submit',
       disabled: soldOut
-    }, soldOut ? 'Sold out' : 'Book tickets')
+    }, soldOut ? 'Sold out' : 'Book tickets'),
+    ...(soldOut ? [el('button', {
+      className: 'button button-secondary',
+      type: 'button',
+      onClick: () => void onJoinWaitlist(tier)
+    }, 'Join waitlist')] : [])
   );
 
   return el('article', {
@@ -109,12 +114,13 @@ function tierCard(tier, onBook) {
 export async function initializeEventPage(
   root = document,
   location = window.location,
-  api = { createBooking, getEvent, pay }
+  api = { createBooking, getEvent, pay, joinWaitlist }
 ) {
   const {
     createBooking: sendBooking,
     getEvent: fetchEvent,
-    pay: sendPayment
+    pay: sendPayment,
+    joinWaitlist: sendWaitlistJoin
   } = api;
   const pageStatus = root.querySelector('#page-status');
   const content = root.querySelector('#event-content');
@@ -253,6 +259,14 @@ export async function initializeEventPage(
             if (error.code === 'UNAUTHENTICATED') {
               pageStatus.append(' ', el('a', { href: '/login.html' }, 'Sign in to continue.'));
             }
+          }
+        }, async (selectedTier) => {
+          showStatus(pageStatus, '');
+          try {
+            const result = await sendWaitlistJoin(selectedTier.id, 1);
+            showStatus(pageStatus, `Joined the waitlist at position ${result.position}.`, 'success');
+          } catch (error) {
+            showStatus(pageStatus, error.message || 'You could not join the waitlist.', 'error');
           }
         }))
         : [el('p', { className: 'empty-state' }, 'Ticket tiers are not available for this event.')]

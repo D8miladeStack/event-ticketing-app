@@ -52,6 +52,11 @@ function statusForError(error) {
     case 'INVALID_STATE':
     case 'INVALID_TRANSITION':
     case 'SOLD_OUT':
+    case 'NOT_SOLD_OUT':
+    case 'ALREADY_ON_WAITLIST':
+    case 'OFFER_EXPIRED':
+    case 'BOOKING_EXPIRED':
+    case 'EVENT_STARTED':
       return 409;
     case 'METHOD_NOT_ALLOWED':
       return 405;
@@ -174,6 +179,8 @@ export function createApp({
   authService,
   repository,
   tokenService,
+  waitlistService,
+  seatService,
   secureCookies = false
 } = {}) {
   if (!(router instanceof Router)) {
@@ -196,6 +203,8 @@ export function createApp({
       authService,
       repository,
       tokenService,
+      waitlistService,
+      seatService,
       secureCookies
     });
   }

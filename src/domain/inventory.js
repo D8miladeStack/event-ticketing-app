@@ -11,7 +11,9 @@ export function createStore() {
     tiers: new Map(),
     bookings: new Map(),
     bookingsByReference: new Map(),
-    waitlists: new Map()
+    waitlists: new Map(),
+    offers: new Map(),
+    refundAttempts: new Map()
   };
 }
 
@@ -23,7 +25,9 @@ function assertStore(store) {
     !(store.tiers instanceof Map) ||
     !(store.bookings instanceof Map) ||
     !(store.bookingsByReference instanceof Map) ||
-    !(store.waitlists instanceof Map)
+    !(store.waitlists instanceof Map) ||
+    !(store.offers instanceof Map) ||
+    !(store.refundAttempts instanceof Map)
   ) {
     throw new DomainError('INVALID_STATE', 'The inventory store is invalid.');
   }
@@ -74,7 +78,38 @@ function validateBookingAmount(tier, quantity) {
   }
 }
 
-function makeBooking(store, event, tier, quantity, attendeeName = null) {
+export const DEFAULT_HOLD_MS = 15 * 60 * 1000;
+
+export function bookingHoldDeadline(booking, holdMs = DEFAULT_HOLD_MS) {
+  if (Number.isSafeInteger(booking.holdExpiresAtMs)) {
+    return booking.holdExpiresAtMs;
+  }
+  const storedDeadline = Date.parse(booking.holdExpiresAt);
+  if (Number.isFinite(storedDeadline)) return storedDeadline;
+  const createdAt = Date.parse(booking.createdAt);
+  const fallbackDeadline = createdAt + holdMs;
+  return Number.isSafeInteger(fallbackDeadline) ? fallbackDeadline : Number.NaN;
+}
+
+function makeBooking(
+  store,
+  event,
+  tier,
+  quantity,
+  attendeeName = null,
+  nowMs = Date.now(),
+  holdMs = DEFAULT_HOLD_MS,
+  reserveInventory = true
+) {
+  const holdExpiresAtMs = nowMs + holdMs;
+  if (
+    !Number.isSafeInteger(nowMs) ||
+    !Number.isSafeInteger(holdMs) ||
+    holdMs < 0 ||
+    !Number.isSafeInteger(holdExpiresAtMs)
+  ) {
+    throw validationError('Booking hold time is invalid.');
+  }
   validateBookingAmount(tier, quantity);
   const amountCents = tier.priceCents * quantity;
 
@@ -83,6 +118,7 @@ function makeBooking(store, event, tier, quantity, attendeeName = null) {
     reference = newReference();
   } while (store.bookingsByReference.has(reference));
 
+  const now = nowMs;
   const booking = {
     id: newId(store.bookings),
     reference,
@@ -92,23 +128,43 @@ function makeBooking(store, event, tier, quantity, attendeeName = null) {
     amountCents,
     status: 'pending',
     attendeeName,
-    createdAt: new Date().toISOString()
+    createdAt: new Date(now).toISOString(),
+    holdExpiresAt: new Date(holdExpiresAtMs).toISOString(),
+    holdExpiresAtMs
   };
   store.bookings.set(booking.id, booking);
   store.bookingsByReference.set(booking.reference, booking.id);
-  tier.sold += quantity;
+  if (reserveInventory) tier.sold += quantity;
   return booking;
 }
 
-function promoteAvailableWaitlist(store, event, tier) {
+export function promoteAvailableWaitlist(
+  store,
+  event,
+  tier,
+  { nowMs = Date.now(), holdMs = DEFAULT_HOLD_MS } = {}
+) {
   const queue = store.waitlists.get(tier.id);
   const promotedBookings = [];
   let next = queue?.peek();
 
-  while (next !== null && next !== undefined && next.quantity <= tierAvailability(tier)) {
+  while (
+    next !== null &&
+    next !== undefined &&
+    !next.userId &&
+    next.quantity <= tierAvailability(tier)
+  ) {
     const promoted = queue.dequeue();
     promotedBookings.push(
-      makeBooking(store, event, tier, promoted.quantity, promoted.attendeeName)
+      makeBooking(
+        store,
+        event,
+        tier,
+        promoted.quantity,
+        promoted.attendeeName,
+        nowMs,
+        holdMs
+      )
     );
     next = queue.peek();
   }
@@ -171,7 +227,11 @@ export function addTicketTier(store, eventId, input = {}) {
   return tier;
 }
 
-export function publishEvent(store, eventId) {
+export function publishEvent(
+  store,
+  eventId,
+  { nowMs = Date.now(), holdMs = DEFAULT_HOLD_MS } = {}
+) {
   assertStore(store);
   const event = requireEvent(store, eventId);
   if (event.status !== 'draft') {
@@ -182,7 +242,7 @@ export function publishEvent(store, eventId) {
   }
   event.status = 'published';
   for (const tierId of event.tierIds) {
-    promoteAvailableWaitlist(store, event, store.tiers.get(tierId));
+    promoteAvailableWaitlist(store, event, store.tiers.get(tierId), { nowMs, holdMs });
   }
   return event;
 }
@@ -242,7 +302,45 @@ export function listEventSummaries(store, options = {}) {
     .map((event) => summarizeEvent(store, event));
 }
 
-export function bookTickets(store, eventId, tierId, quantity) {
+export function createBookingFromReservation(
+  store,
+  eventId,
+  tierId,
+  userId,
+  quantity,
+  { nowMs = Date.now(), holdMs = DEFAULT_HOLD_MS } = {}
+) {
+  assertStore(store);
+  const event = requireEvent(store, eventId);
+  const tier = requireTier(store, tierId);
+  validateQuantity(quantity);
+  if (tier.eventId !== event.id) {
+    throw validationError('Ticket tier does not belong to this event.');
+  }
+  if (event.status !== 'published') {
+    throw new DomainError('INVALID_STATE', 'Tickets can only be booked for published events.');
+  }
+  if (typeof userId !== 'string' || userId.trim() === '') {
+    throw validationError('A booking owner is required.');
+  }
+  if (!Number.isSafeInteger(tier.sold) || tier.sold < quantity) {
+    throw new DomainError('INVALID_STATE', 'Reserved ticket inventory is invalid.');
+  }
+  const booking = makeBooking(
+    store,
+    event,
+    tier,
+    quantity,
+    null,
+    nowMs,
+    holdMs,
+    false
+  );
+  booking.userId = userId;
+  return booking;
+}
+
+export function bookTickets(store, eventId, tierId, quantity, options = {}) {
   assertStore(store);
   const event = requireEvent(store, eventId);
   const tier = requireTier(store, tierId);
@@ -261,7 +359,9 @@ export function bookTickets(store, eventId, tierId, quantity) {
   if (quantity > tierAvailability(tier)) {
     throw new DomainError('SOLD_OUT', 'Not enough tickets are available.');
   }
-  return makeBooking(store, event, tier, quantity);
+  const nowMs = options.nowMs ?? Date.now();
+  const holdMs = options.holdMs ?? DEFAULT_HOLD_MS;
+  return makeBooking(store, event, tier, quantity, null, nowMs, holdMs);
 }
 
 export function findBookingByReference(store, reference) {
@@ -315,8 +415,12 @@ export function cancelBooking(store, reference) {
 
   const tier = requireTier(store, booking.tierId);
   const event = requireEvent(store, booking.eventId);
+  if (booking.seatsReleased || tier.sold < booking.quantity) {
+    throw new DomainError('INVALID_STATE', 'Booking inventory state is invalid.');
+  }
   booking.status = 'cancelled';
   tier.sold -= booking.quantity;
+  booking.seatsReleased = true;
   const promotedBookings = event.status === 'published'
     ? promoteAvailableWaitlist(store, event, tier)
     : [];
