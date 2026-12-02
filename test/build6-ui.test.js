@@ -6,6 +6,7 @@ import {
   initializeEventPage,
   remainingSeconds
 } from '../public/js/pages/event.js';
+import { initializeTicketsPage } from '../public/js/pages/tickets.js';
 import { initializeHome } from '../public/js/pages/home.js';
 import { createMockApi } from '../public/js/mockApi.js';
 
@@ -69,6 +70,21 @@ class FakeElement extends FakeNode {
   dispatch(name) {
     this.listeners.get(name)?.({ type: name, target: this });
   }
+
+  querySelector(selector) {
+    if (selector === 'button') {
+      return this.children.find((child) =>
+        child instanceof FakeElement && child.tagName === 'BUTTON'
+      ) ?? null;
+    }
+    for (const child of this.children) {
+      if (child instanceof FakeElement) {
+        const result = child.querySelector(selector);
+        if (result) return result;
+      }
+    }
+    return null;
+  }
 }
 
 function fakeRoot(elements) {
@@ -113,6 +129,101 @@ async function withFakeDocumentAsync(operation) {
     }
   }
 }
+
+test('tickets page keeps active waitlist offers visible after bookings finish loading', async () => {
+  await withFakeDocumentAsync(async () => {
+    const status = new FakeElement('p');
+    const list = new FakeElement('div');
+    const root = fakeRoot(new Map([
+      ['#page-status', status],
+      ['#ticket-list', list]
+    ]));
+
+    await initializeTicketsPage(root, {
+      initializeSession: async () => ({
+        status: 'authenticated',
+        user: { id: 'attendee-1', role: 'attendee' }
+      }),
+      listMyBookings: async () => ({
+        bookings: [{
+          reference: 'TKT-BOOKING',
+          eventTitle: 'Future Event',
+          tierName: 'General',
+          quantity: 1,
+          amountCents: 5000,
+          status: 'paid'
+        }]
+      }),
+      listWaitlistOffers: async () => ({
+        offers: [{
+          id: 'offer-1',
+          quantity: 1,
+          expiresAt: new Date(Date.now() + 60_000).toISOString()
+        }]
+      })
+    });
+
+    assert.strictEqual(list.children.length, 2);
+    assert.strictEqual(list.textContent.includes('Future Event'), true);
+    assert.strictEqual(list.textContent.includes('Waitlist seat offer'), true);
+    assert.strictEqual(list.textContent.includes('Accept offer'), true);
+  });
+});
+
+test('active waitlist offer countdown updates each second and disables acceptance at expiry', async () => {
+  const originalNow = Date.now;
+  const originalSetInterval = globalThis.setInterval;
+  const originalClearInterval = globalThis.clearInterval;
+  let now = Date.parse('2027-01-01T00:00:00Z');
+  const intervals = [];
+  Date.now = () => now;
+  globalThis.setInterval = (callback, delay) => {
+    intervals.push({ callback, delay, unref() {} });
+    return intervals[intervals.length - 1];
+  };
+  globalThis.clearInterval = () => {};
+  try {
+    await withFakeDocumentAsync(async () => {
+      const status = new FakeElement('p');
+      const list = new FakeElement('div');
+      const root = fakeRoot(new Map([
+        ['#page-status', status],
+        ['#ticket-list', list]
+      ]));
+      await initializeTicketsPage(root, {
+        initializeSession: async () => ({
+          status: 'authenticated',
+          user: { id: 'attendee-1', role: 'attendee' }
+        }),
+        listMyBookings: async () => ({ bookings: [] }),
+        listWaitlistOffers: async () => ({
+          offers: [{
+            id: 'offer-countdown',
+            quantity: 1,
+            expiresAt: new Date(now + 2_000).toISOString()
+          }]
+        })
+      });
+
+      const card = list.children[0];
+      const countdown = card.children[2];
+      const acceptButton = card.children[3];
+      assert.equal(countdown.textContent, 'Expires in 2 seconds.');
+      assert.equal(intervals[0].delay, 1000);
+      now += 1_000;
+      intervals[0].callback();
+      assert.equal(countdown.textContent, 'Expires in 1 second.');
+      now += 1_000;
+      intervals[0].callback();
+      assert.equal(countdown.textContent, 'Expires in 0 seconds.');
+      assert.equal(acceptButton.disabled, true);
+    });
+  } finally {
+    Date.now = originalNow;
+    globalThis.setInterval = originalSetInterval;
+    globalThis.clearInterval = originalClearInterval;
+  }
+});
 
 test('Build 6 el creates elements with properties, attributes, and event handlers', () => {
   withFakeDocument(() => {

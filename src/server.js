@@ -9,16 +9,24 @@ import { BookingService } from './services/bookingService.js';
 import { createMockPaymentGateway } from './lib/mockPaymentGateway.js';
 import { TokenService } from './lib/token.js';
 import { AuthService } from './services/authService.js';
+import { createSystemClock } from './lib/clock.js';
+import { WaitlistService } from './services/waitlistService.js';
+import { SeatService } from './services/seatService.js';
+import { MaintenanceJob } from './jobs/maintenance.js';
+import { OperationLock } from './lib/operationLock.js';
 
 export function createApplicationOptions({
   jwtSecret = config.jwtSecret,
   organizerInviteCode = config.organizerInviteCode,
   staffInviteCode = config.staffInviteCode,
   secureCookies = config.secureCookies,
-  authDatabasePath = config.authDatabasePath
+  authDatabasePath = config.authDatabasePath,
+  bookingHoldMs = config.bookingHoldMs,
+  waitlistOfferMs = config.waitlistOfferMs
 } = {}) {
   const repository = new MemoryRepository({ authDatabasePath });
   const paymentGateway = createMockPaymentGateway();
+  const clock = createSystemClock();
   const tokenService = new TokenService({
     secret: jwtSecret,
     revocationStore: repository
@@ -29,12 +37,42 @@ export function createApplicationOptions({
     organizerInviteCode,
     staffInviteCode
   });
+  const operationLock = new OperationLock();
+  const waitlistService = new WaitlistService({ repository, clock });
+  const seatService = new SeatService({
+    repository,
+    clock,
+    bookingHoldMs,
+    offerDurationMs: waitlistOfferMs
+  });
+  const maintenance = new MaintenanceJob({
+    repository,
+    seatService,
+    clock,
+    holdMs: bookingHoldMs,
+    operationLock
+  });
   return {
     repository,
     tokenService,
     authService,
-    eventService: new EventService({ repository }),
-    bookingService: new BookingService({ repository, paymentGateway }),
+    eventService: new EventService({
+      repository,
+      clock,
+      holdMs: bookingHoldMs
+    }),
+    bookingService: new BookingService({
+      repository,
+      paymentGateway,
+      clock,
+      seatService,
+      holdMs: bookingHoldMs,
+      operationLock
+    }),
+    waitlistService,
+    seatService,
+    maintenance,
+    clock,
     secureCookies
   };
 }
@@ -48,7 +86,9 @@ export function startServer({
   organizerInviteCode = config.organizerInviteCode,
   staffInviteCode = config.staffInviteCode,
   secureCookies = config.secureCookies,
-  authDatabasePath = config.authDatabasePath
+  authDatabasePath = config.authDatabasePath,
+  bookingHoldMs = config.bookingHoldMs,
+  waitlistOfferMs = config.waitlistOfferMs
 } = {}) {
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
     return Promise.reject(new RangeError('Server port must be an integer from 0 to 65535.'));
@@ -69,7 +109,9 @@ export function startServer({
       organizerInviteCode,
       staffInviteCode,
       secureCookies: resolvedSecureCookies,
-      authDatabasePath
+      authDatabasePath,
+      bookingHoldMs,
+      waitlistOfferMs
     });
     resolvedAppOptions = {
       ...resolvedAppOptions,
@@ -95,6 +137,22 @@ export function startServer({
       started = true;
       const address = server.address();
       const displayHost = host;
+      const maintenance = resolvedAppOptions.maintenance;
+      if (maintenance) {
+        let maintenanceTimer;
+        let closing = false;
+        maintenanceTimer = setInterval(() => {
+          if (closing) return;
+          Promise.resolve(maintenance.run()).catch((error) => {
+            logger(`Maintenance job failed: ${error.message}`);
+          });
+        }, 60 * 1000);
+        maintenanceTimer.unref?.();
+        server.once('close', () => {
+          closing = true;
+          clearInterval(maintenanceTimer);
+        });
+      }
       logger(`Build 4 HTTP server listening on http://${displayHost}:${address.port}`);
       resolveServer(server);
     });

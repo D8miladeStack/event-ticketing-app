@@ -304,7 +304,9 @@ test('server configuration defaults invalid or absent ports to 3000', () => {
     jwtSecret: undefined,
     organizerInviteCode: undefined,
     staffInviteCode: undefined,
-    authDatabasePath: resolve(process.cwd(), 'data', 'build7-auth.sqlite')
+    authDatabasePath: resolve(process.cwd(), 'data', 'build7-auth.sqlite'),
+    bookingHoldMs: 900000,
+    waitlistOfferMs: 900000
   });
   assert.deepStrictEqual(getConfig({ PORT: 'invalid' }), {
     port: 3000,
@@ -313,8 +315,19 @@ test('server configuration defaults invalid or absent ports to 3000', () => {
     jwtSecret: undefined,
     organizerInviteCode: undefined,
     staffInviteCode: undefined,
-    authDatabasePath: resolve(process.cwd(), 'data', 'build7-auth.sqlite')
+    authDatabasePath: resolve(process.cwd(), 'data', 'build7-auth.sqlite'),
+    bookingHoldMs: 900000,
+    waitlistOfferMs: 900000
   });
+  assert.equal(getConfig({
+    BOOKING_HOLD_MS: '60000',
+    WAITLIST_OFFER_MS: '120000'
+  }).bookingHoldMs, 60000);
+  assert.equal(getConfig({
+    BOOKING_HOLD_MS: '60000',
+    WAITLIST_OFFER_MS: '120000'
+  }).waitlistOfferMs, 120000);
+  assert.throws(() => getConfig({ BOOKING_HOLD_MS: '-1' }), /BOOKING_HOLD_MS/);
 });
 
 test('server startup rejects a port already in use', async (t) => {

@@ -2,6 +2,7 @@ import { DomainError, validationError } from '../domain/errors.js';
 import {
   addTicketTier,
   createEvent,
+  DEFAULT_HOLD_MS,
   listEventSummaries,
   publishEvent,
   unpublishEvent
@@ -79,11 +80,16 @@ function parseQueryCriteria(query) {
 }
 
 export class EventService {
-  constructor({ repository }) {
+  constructor({ repository, clock, holdMs = DEFAULT_HOLD_MS }) {
     if (!repository) {
       throw new TypeError('EventService requires a repository.');
     }
+    if (!Number.isSafeInteger(holdMs) || holdMs < 0) {
+      throw new TypeError('Booking hold duration must be a non-negative whole number of milliseconds.');
+    }
     this.repository = repository;
+    this.clock = clock;
+    this.holdMs = holdMs;
   }
 
   async createEvent(userId, input) {
@@ -122,7 +128,10 @@ export class EventService {
     const organizerId = requireUserId(userId);
     return this.repository.withTransaction(async (store) => {
       const event = await this.#ownedEvent(organizerId, eventId);
-      publishEvent(store, eventId);
+      publishEvent(store, eventId, {
+        nowMs: this.clock?.now?.() ?? Date.now(),
+        holdMs: this.holdMs
+      });
       await this.repository.saveEvent(event);
       return toApiEvent(event, await this.repository.listTiersForEvent(eventId));
     });

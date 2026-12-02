@@ -122,7 +122,7 @@ Logout revokes the active token. See
 
 Build 7 users and revoked token IDs are persisted in the built-in Node.js
 SQLite auth store. Privileged invitations are one-use per server process.
-Events and bookings remain in the
+Events, bookings, waitlists, timed offers, and refund attempts remain in the
 existing Map-backed, process-local repository and reset when the server
 restarts. Passwords are stored as salted scrypt hashes. This is suitable for
 the course demonstration, not a load-balanced deployment. The Build 7
@@ -131,6 +131,12 @@ exposed to the network. For remote access, place it behind an HTTPS reverse
 proxy, keep the Node listener on loopback, and set `SECURE_COOKIES=true`.
 Production use also requires durable shared storage, key rotation, and a real
 payment integration.
+
+Build 8 booking holds and waitlist-offer windows default to 15 minutes. Set
+`BOOKING_HOLD_MS` or `WAITLIST_OFFER_MS` to a non-negative whole number of
+milliseconds to change either duration. Booking holds, offers, and refunds
+remain in process-local memory; these settings do not make a multi-process
+deployment safe.
 
 ## Build 3 architecture and Build 4/7 API
 
