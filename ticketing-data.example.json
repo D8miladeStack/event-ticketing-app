@@ -1,0 +1,21 @@
+{
+  "eventName": "Sample Event",
+  "totalCapacity": 10,
+  "bookings": [
+    [
+      "REF-ABC123",
+      {
+        "userName": "Sample Attendee",
+        "seats": 2,
+        "createdAt": "2026-01-01T12:00:00.000Z"
+      }
+    ]
+  ],
+  "waitlist": [
+    {
+      "userName": "Waitlisted Attendee",
+      "requestedSeats": 1,
+      "timestamp": "2026-01-01T12:05:00.000Z"
+    }
+  ]
+}

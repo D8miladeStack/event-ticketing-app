@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f5f4ef">
+    <meta name="description" content="Event details and ticket booking on Gather.">
+    <title>Event details | Gather</title>
+    <link rel="stylesheet" href="/css/styles.css">
+    <script type="module" src="/js/pages/event.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to event details</a>
+    <header class="site-header">
+      <div class="shell header-inner">
+        <a class="brand" href="/index.html" aria-label="Gather home">
+          <span class="brand-mark" aria-hidden="true">g.</span>
+          <span>gather<span class="brand-period">.</span></span>
+        </a>
+        <nav id="site-nav" class="site-nav" aria-label="Main navigation">
+          <a href="/index.html">Discover</a>
+        </nav>
+        <span class="header-note">Good things happen together</span>
+      </div>
+    </header>
+
+    <main id="main-content" class="shell page-main event-main">
+      <p class="breadcrumb"><a href="/index.html">← All events</a></p>
+      <p id="page-status" class="feedback" role="status" aria-live="polite">Loading event details…</p>
+      <div id="event-content" hidden>
+        <div id="event-detail"></div>
+        <section class="ticket-section" aria-labelledby="ticket-heading">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">Make it yours</p>
+              <h2 id="ticket-heading">Choose your tickets</h2>
+            </div>
+          </div>
+          <div id="tier-list" class="tier-list"></div>
+        </section>
+        <section id="checkout" class="checkout-section" aria-labelledby="checkout-heading" hidden></section>
+      </div>
+    </main>
+
+    <footer class="site-footer">
+      <div class="shell footer-inner">
+        <a class="brand brand-small" href="/index.html">
+          <span class="brand-mark" aria-hidden="true">g.</span>
+          <span>gather<span class="brand-period">.</span></span>
+        </a>
+        <p>Local moments, thoughtfully gathered.</p>
+      </div>
+    </footer>
+    <script type="module" src="/js/navigation.js"></script>
+  </body>
+</html>

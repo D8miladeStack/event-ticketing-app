@@ -3,8 +3,14 @@
   "version": "1.0.0",
   "description": "",
   "main": "index.js",
+  "engines": {
+    "node": ">=22.13.0"
+  },
   "scripts": {
-    "test": "node --test"
+    "start": "node src/server.js",
+    "test": "node --test",
+    "demo": "node scripts/demo.js",
+    "benchmark": "node scripts/benchmark-lookup.js"
   },
   "keywords": [],
   "author": "",

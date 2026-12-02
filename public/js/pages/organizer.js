@@ -1,0 +1,201 @@
+import {
+  addTicketTier,
+  createEvent,
+  listOrganizerEvents,
+  publishEvent,
+  unpublishEvent
+} from '../api.js';
+import { initializeSession } from '../session.js';
+import { el, formatPrice } from '../ui.js';
+
+function showStatus(element, message, type = 'info') {
+  element.hidden = !message;
+  element.className = `feedback feedback-${type}`;
+  element.textContent = message;
+}
+
+function tierSummary(tier) {
+  return el('li', { className: 'tier-summary' }, [
+    el('strong', {}, tier.name),
+    el('span', {}, `${formatPrice(tier.priceCents)} · ${tier.sold}/${tier.capacity} sold`)
+  ]);
+}
+
+function eventCard(event, { onTier, onPublish, onUnpublish }) {
+  const card = el('article', { className: 'record-card organizer-event' }, [
+    el('div', { className: 'record-card-heading' }, [
+      el('div', {}, [
+        el('p', { className: 'eyebrow' }, `${event.city} · ${event.venue}`),
+        el('h2', { className: 'record-title' }, event.title)
+      ]),
+      el('span', { className: `booking-badge status-${event.status}` }, event.status)
+    ]),
+    el('p', { className: 'event-date' }, new Date(event.startsAt).toLocaleString()),
+    el('ul', { className: 'tier-summary-list' }, event.tiers.map(tierSummary))
+  ]);
+
+  if (event.status === 'draft') {
+    const tierForm = el('form', { className: 'dashboard-form tier-create-form' });
+    const name = el('input', { name: 'name', required: true });
+    const price = el('input', {
+      name: 'priceCents',
+      type: 'number',
+      min: '0',
+      step: '1',
+      required: true
+    });
+    const capacity = el('input', {
+      name: 'capacity',
+      type: 'number',
+      min: '1',
+      step: '1',
+      required: true
+    });
+    tierForm.append(
+      el('div', { className: 'field' }, [el('label', {}, 'Tier name'), name]),
+      el('div', { className: 'field' }, [el('label', {}, 'Price (kobo)'), price]),
+      el('div', { className: 'field' }, [el('label', {}, 'Capacity'), capacity]),
+      el('button', { className: 'button button-secondary', type: 'submit' }, 'Add tier')
+    );
+    tierForm.addEventListener('submit', (eventObject) => {
+      eventObject.preventDefault();
+      void onTier(event, tierForm);
+    });
+    card.append(tierForm);
+    if (event.tiers.length > 0) {
+      card.append(el('button', {
+        className: 'button button-primary',
+        type: 'button',
+        onClick: () => void onPublish(event)
+      }, 'Publish event'));
+    }
+  } else {
+    card.append(el('button', {
+      className: 'button button-secondary',
+      type: 'button',
+      onClick: () => void onUnpublish(event)
+    }, 'Unpublish event'));
+  }
+  return card;
+}
+
+export async function initializeOrganizerPage(root = document) {
+  const status = root.querySelector('#page-status');
+  const form = root.querySelector('#event-form');
+  const list = root.querySelector('#event-list');
+  const createSection = root.querySelector('#create-event-section');
+  const eventsSection = root.querySelector('#organizer-events-section');
+
+  showStatus(status, 'Checking your organizer account…');
+  const session = await initializeSession();
+  if (session.status === 'error') {
+    showStatus(status, 'Your account could not be verified. Check your connection and reload.', 'error');
+    return;
+  }
+  if (!session.user) {
+    showStatus(status, 'Log in with an organizer account to manage events.', 'info');
+    status.append(' ', el('a', { href: '/login.html?returnTo=%2Forganizer.html' }, 'Log in'));
+    return;
+  }
+  if (session.user.role !== 'organizer') {
+    showStatus(status, 'Organizer tools require an organizer account.', 'error');
+    return;
+  }
+
+  status.hidden = true;
+  createSection.hidden = false;
+  eventsSection.hidden = false;
+
+  async function loadEvents() {
+    list.setAttribute('aria-busy', 'true');
+    list.replaceChildren(el('p', { className: 'loading-message' }, 'Loading your events…'));
+    try {
+      const { events } = await listOrganizerEvents();
+      if (events.length === 0) {
+        list.replaceChildren(el('div', { className: 'empty-state' }, [
+          el('span', { className: 'empty-mark', 'aria-hidden': 'true' }, '○'),
+          el('h3', {}, 'No events yet'),
+          el('p', {}, 'Create a draft above to start planning.')
+        ]));
+        return;
+      }
+      list.replaceChildren(...events.map((event) => eventCard(event, {
+        onTier: async (selectedEvent, tierForm) => {
+          const data = new FormData(tierForm);
+          const button = tierForm.querySelector('button');
+          button.disabled = true;
+          showStatus(status, 'Adding ticket tier…');
+          try {
+            await addTicketTier(selectedEvent.id, {
+              name: String(data.get('name') ?? '').trim(),
+              priceCents: Number(data.get('priceCents')),
+              capacity: Number(data.get('capacity'))
+            });
+            showStatus(status, 'Ticket tier added.', 'success');
+            await loadEvents();
+          } catch (error) {
+            showStatus(status, error.message || 'Ticket tier could not be added.', 'error');
+            button.disabled = false;
+          }
+        },
+        onPublish: async (selectedEvent) => {
+          showStatus(status, 'Publishing event…');
+          try {
+            await publishEvent(selectedEvent.id);
+            showStatus(status, 'Event published.', 'success');
+            await loadEvents();
+          } catch (error) {
+            showStatus(status, error.message || 'Event could not be published.', 'error');
+          }
+        },
+        onUnpublish: async (selectedEvent) => {
+          showStatus(status, 'Unpublishing event…');
+          try {
+            await unpublishEvent(selectedEvent.id);
+            showStatus(status, 'Event unpublished.', 'success');
+            await loadEvents();
+          } catch (error) {
+            showStatus(status, error.message || 'Event could not be unpublished.', 'error');
+          }
+        }
+      })));
+    } catch (error) {
+      showStatus(status, error.message || 'Your events could not be loaded.', 'error');
+      list.replaceChildren();
+    } finally {
+      list.setAttribute('aria-busy', 'false');
+    }
+  }
+
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const data = new FormData(form);
+    const button = form.querySelector('button[type="submit"]');
+    button.disabled = true;
+    showStatus(status, 'Saving draft event…');
+    try {
+      await createEvent({
+        title: String(data.get('title') ?? '').trim(),
+        city: String(data.get('city') ?? '').trim(),
+        venue: String(data.get('venue') ?? '').trim(),
+        startsAt: String(data.get('startsAt') ?? '')
+      });
+      form.reset();
+      showStatus(status, 'Draft event created.', 'success');
+      await loadEvents();
+    } catch (error) {
+      showStatus(status, error.message || 'Event could not be created.', 'error');
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  await loadEvents();
+}
+
+if (typeof document !== 'undefined') {
+  const form = document.querySelector('#event-form');
+  if (form) {
+    void initializeOrganizerPage();
+  }
+}

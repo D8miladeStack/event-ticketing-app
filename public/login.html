@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f5f4ef">
+    <title>Log in | Gather</title>
+    <link rel="stylesheet" href="/css/styles.css">
+    <script type="module" src="/js/pages/login.js"></script>
+    <script type="module" src="/js/navigation.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to login</a>
+    <header class="site-header">
+      <div class="shell header-inner">
+        <a class="brand" href="/index.html" aria-label="Gather home">
+          <span class="brand-mark" aria-hidden="true">g.</span>
+          <span>gather<span class="brand-period">.</span></span>
+        </a>
+        <nav id="site-nav" class="site-nav" aria-label="Main navigation">
+          <a href="/index.html">Discover</a>
+          <a href="/signup.html">Sign up</a>
+        </nav>
+        <span class="header-note">Good things happen together</span>
+      </div>
+    </header>
+    <main id="main-content" class="shell page-main auth-main">
+      <section class="auth-panel" aria-labelledby="page-title">
+        <p class="eyebrow">Welcome back</p>
+        <h1 id="page-title">Log in to Gather</h1>
+        <p class="intro-copy">Use your account to manage tickets and events.</p>
+        <p id="page-status" class="feedback" role="status" aria-live="polite" hidden></p>
+        <form id="login-form" class="auth-form">
+          <div class="field">
+            <label for="email">Email</label>
+            <input id="email" name="email" type="email" autocomplete="email" required>
+          </div>
+          <div class="field">
+            <label for="password">Password</label>
+            <input id="password" name="password" type="password" autocomplete="current-password" required minlength="8">
+          </div>
+          <button class="button button-primary" type="submit">Log in</button>
+        </form>
+        <p class="auth-switch">New to Gather? <a href="/signup.html">Create an account</a>.</p>
+      </section>
+    </main>
+    <footer class="site-footer">
+      <div class="shell footer-inner">
+        <a class="brand brand-small" href="/index.html"><span class="brand-mark" aria-hidden="true">g.</span><span>gather<span class="brand-period">.</span></span></a>
+        <p>Local moments, thoughtfully gathered.</p>
+      </div>
+    </footer>
+  </body>
+</html>
