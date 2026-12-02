@@ -7,7 +7,7 @@ import { assertTransition } from '../domain/bookingStateMachine.js';
 
 function requireUserId(userId) {
   if (typeof userId !== 'string' || userId.trim() === '') {
-    throw new DomainError('UNAUTHENTICATED', 'A non-empty x-user-id header is required.');
+    throw new DomainError('UNAUTHENTICATED', 'An authenticated user is required.');
   }
   return userId.trim();
 }
@@ -72,6 +72,21 @@ export class BookingService {
     const attendeeId = requireUserId(userId);
     const booking = await this.#ownedBooking(attendeeId, reference);
     return toApiBooking(booking);
+  }
+
+  async listBookingsForUser(userId) {
+    const attendeeId = requireUserId(userId);
+    const bookings = (await this.repository.listBookings())
+      .filter((booking) => booking.userId === attendeeId);
+    return Promise.all(bookings.map(async (booking) => {
+      const event = await this.repository.getEvent(booking.eventId);
+      const tier = await this.repository.getTier(booking.tierId);
+      return {
+        ...toApiBooking(booking),
+        eventTitle: event?.title ?? 'Event',
+        tierName: tier?.name ?? 'Ticket'
+      };
+    }));
   }
 
   async payBooking(userId, reference, paymentToken) {

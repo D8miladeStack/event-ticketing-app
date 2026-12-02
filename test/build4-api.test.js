@@ -2,34 +2,74 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { startServer } from '../src/server.js';
 import { MockPaymentGateway } from '../src/lib/mockPaymentGateway.js';
+import { TokenService } from '../src/lib/token.js';
+import { hashPassword } from '../src/lib/password.js';
 import { MemoryRepository } from '../src/repositories/memory.js';
+import { AuthService } from '../src/services/authService.js';
 import { BookingService } from '../src/services/bookingService.js';
 import { EventService } from '../src/services/eventService.js';
 
+const TEST_SECRET = 'build-7-test-signing-secret-with-enough-bytes';
+const TEST_PASSWORD_HASH = await hashPassword('test suite password');
+const apiContexts = new Map();
+
 async function createApi(t, { paymentGateway = new MockPaymentGateway() } = {}) {
   const repository = new MemoryRepository();
+  const tokenService = new TokenService({ secret: TEST_SECRET });
+  const authService = new AuthService({ repository, tokenService });
   const eventService = new EventService({ repository });
   const bookingService = new BookingService({ repository, paymentGateway });
   const server = await startServer({
     port: 0,
     host: '127.0.0.1',
     logger: () => {},
-    appOptions: { eventService, bookingService }
+    appOptions: {
+      repository,
+      tokenService,
+      authService,
+      eventService,
+      bookingService
+    }
   });
   t.after(() => new Promise((resolve, reject) => {
     server.close((error) => error ? reject(error) : resolve());
   }));
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  apiContexts.set(baseUrl, { repository, tokenService, users: new Map() });
+  t.after(() => apiContexts.delete(baseUrl));
   return {
-    baseUrl: `http://127.0.0.1:${server.address().port}`,
+    baseUrl,
     repository,
     paymentGateway
   };
 }
 
-function request(baseUrl, pathname, { method = 'GET', userId, body, rawBody } = {}) {
+async function request(baseUrl, pathname, {
+  method = 'GET',
+  userId,
+  body,
+  rawBody
+} = {}) {
   const headers = {};
   if (userId !== undefined) {
-    headers['x-user-id'] = userId;
+    const context = apiContexts.get(baseUrl);
+    let testUser = context.users.get(userId);
+    if (!testUser) {
+      const role = userId.toLowerCase().includes('organizer')
+        ? 'organizer'
+        : 'attendee';
+      const profile = await context.repository.createUser({
+        email: `${encodeURIComponent(userId)}@example.test`,
+        passwordHash: TEST_PASSWORD_HASH,
+        role
+      });
+      testUser = {
+        profile,
+        token: context.tokenService.sign(profile)
+      };
+      context.users.set(userId, testUser);
+    }
+    headers.Authorization = `Bearer ${testUser.token}`;
   }
   if (body !== undefined || rawBody !== undefined) {
     headers['Content-Type'] = 'application/json';

@@ -7,7 +7,7 @@ import {
   createBooking,
   pay,
   MOCK_BOOKING_HOLD_MS
-} from '../public/js/api.js';
+} from '../public/js/mockApi.js';
 import { mockEvents } from '../public/js/mockData.js';
 
 function createSingleTierEvents({

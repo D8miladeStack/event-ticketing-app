@@ -106,7 +106,16 @@ function tierCard(tier, onBook) {
   ]);
 }
 
-export async function initializeEventPage(root = document, location = window.location) {
+export async function initializeEventPage(
+  root = document,
+  location = window.location,
+  api = { createBooking, getEvent, pay }
+) {
+  const {
+    createBooking: sendBooking,
+    getEvent: fetchEvent,
+    pay: sendPayment
+  } = api;
   const pageStatus = root.querySelector('#page-status');
   const content = root.querySelector('#event-content');
   const detail = root.querySelector('#event-detail');
@@ -114,61 +123,25 @@ export async function initializeEventPage(root = document, location = window.loc
   const checkout = root.querySelector('#checkout');
   const eventId = new URLSearchParams(location.search).get('id');
   let eventRecord;
-  let countdownTimer = null;
   let currentBooking = null;
 
-  function stopCountdown() {
-    if (countdownTimer !== null) {
-      window.clearInterval(countdownTimer);
-      countdownTimer = null;
-    }
-  }
-
   async function refreshEvent() {
-    const response = await getEvent(eventId);
+    const response = await fetchEvent(eventId);
     eventRecord = response.event;
     detail.replaceChildren(eventHeader(eventRecord));
     renderTiers();
   }
 
-  function expireCheckout(
-    countdown,
-    paymentButton,
-    tokenSelect,
-    bookingBadge,
-    paymentMessage
-  ) {
-    stopCountdown();
-    if (currentBooking && currentBooking.status === 'pending') {
-      currentBooking.status = 'expired';
-    }
-    countdown.textContent = '00:00';
-    paymentButton.disabled = true;
-    tokenSelect.disabled = true;
-    bookingBadge.textContent = 'expired';
-    bookingBadge.className = 'booking-badge status-expired';
-    showStatus(paymentMessage, 'This ticket hold has expired. Please choose tickets again.', 'error');
-    void refreshEvent().catch((error) => {
-      showStatus(pageStatus, error.message || 'Event availability could not be refreshed.', 'error');
-    });
-  }
-
   function renderCheckout(booking) {
-    stopCountdown();
     currentBooking = booking;
     const tier = eventRecord.tiers.find((record) => record.id === booking.tierId);
     const isPending = booking.status === 'pending';
-    const expired = isPending && remainingSeconds(booking.holdExpiresAt) === 0;
     const paymentMessage = el('p', {
       className: 'feedback',
       role: 'status',
       'aria-live': 'polite',
       hidden: true
     });
-    const countdown = el('strong', {
-      className: 'countdown-value',
-      'aria-live': 'off'
-    }, formatCountdown(booking.holdExpiresAt));
     const bookingBadge = el('span', {
       className: `booking-badge status-${booking.status}`
     }, booking.status);
@@ -176,13 +149,13 @@ export async function initializeEventPage(root = document, location = window.loc
     const paymentButton = el('button', {
       className: 'button button-primary',
       type: 'submit',
-      disabled: !isPending || expired
+      disabled: !isPending
     }, 'Pay with mock card');
     const tokenSelect = el('select', {
       id: tokenId,
       name: 'paymentToken',
       required: true,
-      disabled: !isPending || expired
+      disabled: !isPending
     }, [
       el('option', { value: 'tok_success' }, 'Successful mock card'),
       el('option', { value: 'tok_declined' }, 'Declined mock card')
@@ -197,31 +170,19 @@ export async function initializeEventPage(root = document, location = window.loc
         }
         paymentButton.disabled = true;
         tokenSelect.disabled = true;
-        showStatus(paymentMessage, 'Processing mock payment…');
+        showStatus(paymentMessage, 'Processing payment…');
 
         try {
-          const result = await pay(currentBooking.reference, tokenSelect.value);
+          const result = await sendPayment(currentBooking.reference, tokenSelect.value);
           currentBooking = result.booking;
           bookingBadge.textContent = currentBooking.status;
           bookingBadge.className = `booking-badge status-${currentBooking.status}`;
-          countdown.textContent = 'Complete';
-          stopCountdown();
           showStatus(
             paymentMessage,
             `Payment successful. Your booking reference is ${currentBooking.reference}.`,
             'success'
           );
         } catch (error) {
-          if (remainingSeconds(currentBooking.holdExpiresAt) === 0) {
-            expireCheckout(
-              countdown,
-              paymentButton,
-              tokenSelect,
-              bookingBadge,
-              paymentMessage
-            );
-            return;
-          }
           showStatus(
             paymentMessage,
             error.message || 'Payment could not be completed. Please try again.',
@@ -256,41 +217,13 @@ export async function initializeEventPage(root = document, location = window.loc
         createDefinition('Total', formatPrice(booking.amountCents)),
         createDefinition('Booking reference', booking.reference)
       ]),
-      el('div', { className: 'hold-panel' }, [
-        el('span', { className: 'hold-label' }, 'Seats held for'),
-        countdown,
-        el('span', { className: 'hold-caption' }, 'minutes : seconds')
-      ]),
       paymentMessage,
       paymentForm
     );
 
-    if (expired) {
-      expireCheckout(
-        countdown,
-        paymentButton,
-        tokenSelect,
-        bookingBadge,
-        paymentMessage
-      );
-    } else if (isPending) {
-      countdownTimer = window.setInterval(() => {
-        const seconds = remainingSeconds(booking.holdExpiresAt);
-        countdown.textContent = formatCountdown(booking.holdExpiresAt);
-        if (seconds === 0) {
-          expireCheckout(
-            countdown,
-            paymentButton,
-            tokenSelect,
-            bookingBadge,
-            paymentMessage
-          );
-        }
-      }, 1000);
-    } else {
+    if (!isPending) {
       paymentButton.disabled = true;
       tokenSelect.disabled = true;
-      countdown.textContent = booking.status === 'paid' ? 'Complete' : booking.status;
       showStatus(
         paymentMessage,
         booking.status === 'paid'
@@ -309,7 +242,7 @@ export async function initializeEventPage(root = document, location = window.loc
           showStatus(pageStatus, '');
           const quantity = rawQuantity === '' ? 0 : Number(rawQuantity);
           try {
-            const result = await createBooking({
+            const result = await sendBooking({
               tierId: selectedTier.id,
               quantity
             });
@@ -317,6 +250,9 @@ export async function initializeEventPage(root = document, location = window.loc
             renderCheckout(result.booking);
           } catch (error) {
             showStatus(pageStatus, error.message || 'Booking could not be created.', 'error');
+            if (error.code === 'UNAUTHENTICATED') {
+              pageStatus.append(' ', el('a', { href: '/login.html' }, 'Sign in to continue.'));
+            }
           }
         }))
         : [el('p', { className: 'empty-state' }, 'Ticket tiers are not available for this event.')]

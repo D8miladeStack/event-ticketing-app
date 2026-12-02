@@ -6,7 +6,8 @@ test('Build 6 serves the homepage at root and serves frontend modules and event 
   const server = await startServer({
     port: 0,
     host: '127.0.0.1',
-    logger: () => {}
+    logger: () => {},
+    appOptions: {}
   });
   t.after(() => new Promise((resolve, reject) => {
     server.close((error) => error ? reject(error) : resolve());

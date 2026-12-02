@@ -27,7 +27,7 @@ event-ticketing-app/
 ├── src/domain/       # Build 1/2 domain errors, ids, inventory, search, sorting
 ├── src/http/         # Node.js HTTP router, API routes, and application
 ├── src/services/     # Build 4 event and booking services
-├── src/repositories/ # Build 4 asynchronous in-memory repositories
+├── src/repositories/ # Build 4/7 repositories and SQLite auth persistence
 ├── src/lib/          # Build 4 mock payment gateway
 ├── src/server.js     # Built-in HTTP server entry point
 ├── src/config.js     # HTTP server configuration
@@ -96,25 +96,53 @@ integration needs idempotent charge requests and reconciliation for charges
 whose local status update fails. These transactions coordinate only within one
 process; they do not provide persistence or multi-process locking.
 
-## Build 6 mock frontend
+## Build 6 frontend and Build 7 authentication
 
-Build 6 adds a plain HTML, CSS, and browser JavaScript frontend under `public/`.
-Run `npm start` and open `http://localhost:3000/` to browse the mock published
-events, filter and sort listings, view ticket tiers, and try the booking and
-checkout flow. The mock API and fixture data are in `public/js/api.js` and
-`public/js/mockData.js`; no real backend or payment gateway is used. Checkout
-holds tickets for ten minutes and displays the time remaining until that
-booking's actual hold expiry. The React/Vite application under `client/` is
-preserved but is not used by Build 6.
+The plain HTML, CSS, and browser JavaScript frontend under `public/` is served
+at `http://localhost:3000/`. It browses published events and supports booking,
+mock checkout, login, attendee tickets, and organizer event management through
+the same-origin API. The previous Build 6 mock API remains in
+`public/js/mockApi.js` for regression tests only; the live frontend does not
+fall back to mock data. The React/Vite application under `client/` is preserved
+and is not part of this frontend.
 
-## Build 3 architecture and Build 4 API
+The Build 7 API requires a server-only `JWT_SECRET` containing at least 32
+bytes. Set it before starting `npm start`; optionally set
+`ORGANIZER_INVITE_CODE` to provision the single organizer account for the
+current server process. Set `STAFF_INVITE_CODE` to enable one staff account
+for a course demonstration. Public signup creates attendees by default;
+organizer and staff signup require their distinct one-use server-configured
+invitation codes. Signup and login return the signed access token and also set
+an HttpOnly, SameSite=Strict compatibility cookie. The browser keeps the token
+in tab-scoped `sessionStorage` and sends it as a Bearer authorization header.
+Because JavaScript can read `sessionStorage`, XSS could steal this token; this
+is a coursework trade-off, not equivalent to HttpOnly-only token storage.
+Logout revokes the active token. See
+[docs/api-examples.md](docs/api-examples.md) for setup and endpoint examples.
+
+Build 7 users and revoked token IDs are persisted in the built-in Node.js
+SQLite auth store. Privileged invitations are one-use per server process.
+Events and bookings remain in the
+existing Map-backed, process-local repository and reset when the server
+restarts. Passwords are stored as salted scrypt hashes. This is suitable for
+the course demonstration, not a load-balanced deployment. The Build 7
+server binds to `localhost` only so its plain-HTTP development listener is not
+exposed to the network. For remote access, place it behind an HTTPS reverse
+proxy, keep the Node listener on loopback, and set `SECURE_COOKIES=true`.
+Production use also requires durable shared storage, key rotation, and a real
+payment integration.
+
+## Build 3 architecture and Build 4/7 API
 
 The state-transition rules are in `src/domain/bookingStateMachine.js`. The
-dependency-free Build 4 API uses the built-in HTTP server, router, in-memory
-repositories, event and booking services, and a mock payment gateway; it does
-not replace the existing Build 1 Express API. Its event and booking routes,
-temporary `x-user-id` ownership checks, request/response examples, and error
-codes are documented in [docs/api-examples.md](docs/api-examples.md). The Build
-4 API's data is process-local and is not persistent. See
+Build 4/7 API uses the built-in HTTP server, router, shared repository,
+event, booking and authentication services, and a mock payment
+gateway; it does not replace the existing Build 1 Express API. HttpOnly
+cookie sessions and server-side role/ownership checks protect booking and
+organizer routes. Request/response examples and error codes are documented in
+[docs/api-examples.md](docs/api-examples.md). Auth users and revoked tokens
+persist in SQLite; privileged invite consumption is process-local, and event
+and booking data remains
+process-local. See
 [docs/architecture.md](docs/architecture.md) for the layer boundaries, data
 model, request flow, and booking lifecycle.

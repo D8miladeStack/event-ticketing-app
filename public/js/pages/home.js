@@ -62,7 +62,9 @@ function showStatus(status, message, type = 'info') {
   status.textContent = message;
 }
 
-export async function initializeHome(root = document) {
+export async function initializeHome(root = document, {
+  listEvents: fetchEvents = listEvents
+} = {}) {
   const form = root.querySelector('#event-filters');
   const list = root.querySelector('#event-list');
   const status = root.querySelector('#event-status');
@@ -74,7 +76,7 @@ export async function initializeHome(root = document) {
     showStatus(status, '');
 
     try {
-      const { events } = await listEvents(criteria, sortBy);
+      const { events } = await fetchEvents(criteria, sortBy);
       list.replaceChildren(...(
         events.length > 0
           ? events.map(eventCard)

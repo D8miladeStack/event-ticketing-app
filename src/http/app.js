@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { DomainError } from '../domain/errors.js';
 import { Router } from './router.js';
 import { registerApiRoutes } from './apiRoutes.js';
+import { clearSessionCookie, getSessionCookie } from './sessionCookie.js';
 
 const DEFAULT_PUBLIC_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../../public');
 const MAX_JSON_BODY_BYTES = 1024 * 1024;
@@ -38,7 +39,10 @@ function statusForError(error) {
     case 'INVALID_JSON':
       return 400;
     case 'UNAUTHENTICATED':
+    case 'INVALID_CREDENTIALS':
       return 401;
+    case 'EMAIL_TAKEN':
+      return 409;
     case 'PAYMENT_DECLINED':
       return 402;
     case 'FORBIDDEN':
@@ -166,7 +170,11 @@ export function createApp({
   router = new Router(),
   publicDir = DEFAULT_PUBLIC_DIR,
   eventService,
-  bookingService
+  bookingService,
+  authService,
+  repository,
+  tokenService,
+  secureCookies = false
 } = {}) {
   if (!(router instanceof Router)) {
     throw new TypeError('The HTTP application requires a Router instance.');
@@ -174,12 +182,22 @@ export function createApp({
   if ((eventService && !bookingService) || (!eventService && bookingService)) {
     throw new TypeError('The HTTP application requires both API services.');
   }
+  if ((eventService || bookingService) && (!authService || !repository || !tokenService)) {
+    throw new TypeError('The HTTP application requires authentication dependencies.');
+  }
 
   router.register('GET', '/health', ({ response }) => {
     sendJson(response, 200, { status: 'ok' });
   });
   if (eventService && bookingService) {
-    registerApiRoutes(router, { eventService, bookingService });
+    registerApiRoutes(router, {
+      eventService,
+      bookingService,
+      authService,
+      repository,
+      tokenService,
+      secureCookies
+    });
   }
 
   return async function handleRequest(request, response) {
@@ -247,6 +265,9 @@ export function createApp({
       }
 
       const result = errorResponse(error);
+      if (result.statusCode === 401 && getSessionCookie(request) !== null) {
+        clearSessionCookie(response, request, secureCookies);
+      }
       if (result.statusCode === 500) {
         console.error('Unhandled HTTP application error:', error);
       }

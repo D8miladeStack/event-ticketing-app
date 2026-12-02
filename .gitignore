@@ -4,3 +4,4 @@ dist-ssr/
 *.local
 *.tmp
 /ticketing-data.json
+/data/build7-auth.sqlite*

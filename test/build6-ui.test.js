@@ -7,6 +7,7 @@ import {
   remainingSeconds
 } from '../public/js/pages/event.js';
 import { initializeHome } from '../public/js/pages/home.js';
+import { createMockApi } from '../public/js/mockApi.js';
 
 class FakeNode {
   constructor(nodeType) {
@@ -185,7 +186,8 @@ test('Build 6 home page inserts event cards as elements', async () => {
       ['#result-count', count]
     ]));
 
-    await initializeHome(root);
+    const mockApi = createMockApi();
+    await initializeHome(root, { listEvents: mockApi.listEvents });
 
     assert.strictEqual(list.children.length, 4);
     assert.ok(list.children.every((child) =>
@@ -210,7 +212,12 @@ test('Build 6 event page inserts ticket tiers as elements', async () => {
       ['#checkout', checkout]
     ]));
 
-    await initializeEventPage(root, { search: '?id=event-lagos-tech' });
+    const mockApi = createMockApi();
+    await initializeEventPage(
+      root,
+      { search: '?id=event-lagos-tech' },
+      mockApi
+    );
 
     assert.strictEqual(tierList.children.length, 2);
     assert.ok(tierList.children.every((child) =>

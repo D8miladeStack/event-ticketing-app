@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { resolve } from 'node:path';
 import {
   mkdtempSync,
   mkdirSync,
@@ -150,7 +151,7 @@ async function listen(t, app) {
     port: 0,
     host: '127.0.0.1',
     logger: () => {},
-    appOptions: app
+    appOptions: app ?? {}
   });
 
   t.after(() => new Promise((resolve, reject) => {
@@ -296,8 +297,24 @@ test('server configuration defaults invalid or absent ports to 3000', () => {
   for (const value of [undefined, '', '0', '-1', '65536', '3.5', '12abc']) {
     assert.strictEqual(parsePort(value), 3000);
   }
-  assert.deepStrictEqual(getConfig({ PORT: '4567' }), { port: 4567 });
-  assert.deepStrictEqual(getConfig({ PORT: 'invalid' }), { port: 3000 });
+  assert.deepStrictEqual(getConfig({ PORT: '4567' }), {
+    port: 4567,
+    host: 'localhost',
+    secureCookies: false,
+    jwtSecret: undefined,
+    organizerInviteCode: undefined,
+    staffInviteCode: undefined,
+    authDatabasePath: resolve(process.cwd(), 'data', 'build7-auth.sqlite')
+  });
+  assert.deepStrictEqual(getConfig({ PORT: 'invalid' }), {
+    port: 3000,
+    host: 'localhost',
+    secureCookies: false,
+    jwtSecret: undefined,
+    organizerInviteCode: undefined,
+    staffInviteCode: undefined,
+    authDatabasePath: resolve(process.cwd(), 'data', 'build7-auth.sqlite')
+  });
 });
 
 test('server startup rejects a port already in use', async (t) => {
@@ -314,7 +331,8 @@ test('server startup rejects a port already in use', async (t) => {
     startServer({
       port: occupiedServer.address().port,
       host: '127.0.0.1',
-      logger: () => {}
+      logger: () => {},
+      appOptions: {}
     }),
     (error) => error.code === 'EADDRINUSE'
   );

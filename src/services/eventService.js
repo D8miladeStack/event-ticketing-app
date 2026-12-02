@@ -10,7 +10,7 @@ import { searchEvents } from '../domain/eventSearch.js';
 
 function requireUserId(userId) {
   if (typeof userId !== 'string' || userId.trim() === '') {
-    throw new DomainError('UNAUTHENTICATED', 'A non-empty x-user-id header is required.');
+    throw new DomainError('UNAUTHENTICATED', 'An authenticated user is required.');
   }
   return userId.trim();
 }
@@ -161,6 +161,15 @@ export class EventService {
         seatsLeft: tier.availableSeats
       }))
     }));
+  }
+
+  async listEventsForOrganizer(userId) {
+    const organizerId = requireUserId(userId);
+    const events = (await this.repository.listEvents())
+      .filter((event) => event.organizerId === organizerId);
+    return Promise.all(events.map(async (event) =>
+      toApiEvent(event, await this.repository.listTiersForEvent(event.id))
+    ));
   }
 
   async getEvent(eventId, userId) {
