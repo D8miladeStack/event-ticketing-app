@@ -181,6 +181,32 @@ export class EventService {
     ));
   }
 
+  async assignStaffToEvent(organizerId, eventId, staffUserId) {
+    const assignedBy = requireUserId(organizerId);
+    if (typeof staffUserId !== 'string' || staffUserId.trim() === '') {
+      throw validationError('A staff account ID is required.');
+    }
+    return this.repository.withTransaction(async () => {
+      const event = await this.#ownedEvent(assignedBy, eventId);
+      const staff = await this.repository.getUserById(staffUserId.trim());
+      if (!staff || staff.role !== 'staff') {
+        throw new DomainError('FORBIDDEN', 'Only a staff account can be assigned to an event.');
+      }
+      const assignedAt = new Date(this.clock?.now?.() ?? Date.now()).toISOString();
+      this.repository.assignStaffToEvent(event.id, staff.id, assignedBy, assignedAt);
+      return { eventId: event.id, staffUserId: staff.id };
+    });
+  }
+
+  async listEventsForStaff(staffUserId) {
+    const staffId = requireUserId(staffUserId);
+    const assignedEventIds = this.repository.listAssignedEventIds(staffId);
+    const events = await Promise.all(assignedEventIds.map((id) => this.repository.getEvent(id)));
+    return Promise.all(events.filter((event) => event?.status === 'published').map(async (event) =>
+      toApiEvent(event, await this.repository.listTiersForEvent(event.id))
+    ));
+  }
+
   async getEvent(eventId, userId) {
     const event = await this.repository.getEvent(eventId);
     if (!event) {

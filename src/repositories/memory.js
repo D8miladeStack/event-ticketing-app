@@ -33,6 +33,8 @@ export class MemoryRepository {
   #userIdsByEmail = new Map();
   #consumedInvites = new Set();
   #revokedTokenIds = new Map();
+  #ticketAdmissions = new Map();
+  #staffEventAssignments = new Map();
   #authStore;
 
   constructor({ store = createStore(), authDatabasePath } = {}) {
@@ -88,6 +90,8 @@ export class MemoryRepository {
       const userIdsByEmailSnapshot = structuredClone(this.#userIdsByEmail);
       const consumedInvitesSnapshot = structuredClone(this.#consumedInvites);
       const revokedTokenIdsSnapshot = structuredClone(this.#revokedTokenIds);
+      const ticketAdmissionsSnapshot = structuredClone(this.#ticketAdmissions);
+      const staffAssignmentsSnapshot = structuredClone(this.#staffEventAssignments);
 
       try {
         const result = await callback(this.store, {
@@ -105,7 +109,7 @@ export class MemoryRepository {
         } catch (rollbackError) {
           failure = new AggregateError(
             [error, rollbackError],
-            'Repository transaction failed and its SQLite rollback also failed.'
+            'Repository transaction failed and an SQLite rollback also failed.'
           );
         }
 
@@ -133,6 +137,8 @@ export class MemoryRepository {
         this.#restoreMap(collections.userIdsByEmail, userIdsByEmailSnapshot);
         this.#consumedInvites = consumedInvitesSnapshot;
         this.#revokedTokenIds = revokedTokenIdsSnapshot;
+        this.#ticketAdmissions = ticketAdmissionsSnapshot;
+        this.#staffEventAssignments = staffAssignmentsSnapshot;
 
         // structuredClone does not preserve custom class prototypes.
         // Reconstruct each linked-list queue in its original FIFO order.
@@ -193,6 +199,98 @@ export class MemoryRepository {
 
   close() {
     this.#authStore?.close();
+  }
+
+  get databaseBackedTickets() {
+    return this.#authStore !== null;
+  }
+
+  recordPaidTicket(booking) {
+    if (this.#authStore) {
+      this.#authStore.recordPaidTicket(booking.reference, booking.eventId);
+      return;
+    }
+    if (this.#ticketAdmissions.has(booking.reference)) {
+      throw new DomainError('INVALID_STATE', 'A ticket record already exists for this booking.');
+    }
+    this.#ticketAdmissions.set(booking.reference, {
+      bookingReference: booking.reference,
+      eventId: booking.eventId,
+      status: 'paid',
+      checkedInAt: null
+    });
+  }
+
+  updateTicketStatus(reference, status) {
+    if (this.#authStore) {
+      return this.#authStore.updateTicketStatus(reference, status);
+    }
+    const admission = this.#ticketAdmissions.get(reference);
+    if (!admission || admission.status !== 'paid') {
+      return false;
+    }
+    admission.status = status;
+    return true;
+  }
+
+  getTicketAdmission(reference) {
+    if (this.#authStore) {
+      return this.#authStore.findTicketAdmission(reference);
+    }
+    const admission = this.#ticketAdmissions.get(reference);
+    return admission ? { ...admission } : null;
+  }
+
+  atomicCheckIn(reference, eventId, checkedInAt) {
+    if (this.#authStore) {
+      return this.#authStore.atomicCheckIn(reference, eventId, checkedInAt);
+    }
+    const admission = this.#ticketAdmissions.get(reference);
+    if (
+      !admission ||
+      admission.eventId !== eventId ||
+      admission.status !== 'paid' ||
+      admission.checkedInAt !== null
+    ) {
+      return false;
+    }
+    admission.status = 'checked_in';
+    admission.checkedInAt = checkedInAt;
+    return true;
+  }
+
+  assignStaffToEvent(eventId, staffUserId, assignedBy, assignedAt) {
+    if (this.#authStore) {
+      this.#authStore.assignStaffToEvent(
+        eventId,
+        staffUserId,
+        assignedBy,
+        assignedAt
+      );
+      return;
+    }
+    let assignments = this.#staffEventAssignments.get(eventId);
+    if (!assignments) {
+      assignments = new Map();
+      this.#staffEventAssignments.set(eventId, assignments);
+    }
+    assignments.set(staffUserId, { assignedBy, assignedAt });
+  }
+
+  isStaffAssignedToEvent(eventId, staffUserId) {
+    if (this.#authStore) {
+      return this.#authStore.isStaffAssignedToEvent(eventId, staffUserId);
+    }
+    return this.#staffEventAssignments.get(eventId)?.has(staffUserId) ?? false;
+  }
+
+  listAssignedEventIds(staffUserId) {
+    if (this.#authStore) {
+      return this.#authStore.listAssignedEventIds(staffUserId);
+    }
+    return Array.from(this.#staffEventAssignments)
+      .filter(([, assignments]) => assignments.has(staffUserId))
+      .map(([eventId]) => eventId);
   }
 
   #findUserByEmail(email) {

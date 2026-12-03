@@ -13,6 +13,8 @@ function renderNavigation() {
     links.push(el('a', { href: '/tickets.html' }, 'My tickets'));
   } else if (user?.role === 'organizer') {
     links.push(el('a', { href: '/organizer.html' }, 'Organizer dashboard'));
+  } else if (user?.role === 'staff') {
+    links.push(el('a', { href: '/checkin.html' }, 'Staff check-in'));
   }
 
   if (user) {

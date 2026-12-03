@@ -126,8 +126,19 @@ presentation; API guards enforce permissions.
 The user repository, email uniqueness index, and revocation list use SQLite for
 Build 7 auth persistence. Privileged invite consumption and Build 8 event,
 booking, waitlist, offer, and refund-attempt state remain process-local. Do not
-run multiple instances behind a load balancer: SQLite is shared for identities
-and revocations, while invitations and ticketing state are not shared.
+run multiple instances behind a load balancer: SQLite is shared for identities,
+revocations, ticket admissions, and staff assignments, while event inventory
+and booking lifecycle state remain process-local.
+
+Build 9 adds `ticket_admissions` and `staff_event_assignments` tables to the
+same SQLite database. A paid booking is mirrored into `ticket_admissions`;
+the row stores only its booking reference, event ID, admission status, and
+check-in timestamp. Staff assignments are created by the owning organizer and
+are checked server-side. This is a narrow durable admission record, not a
+migration of event or booking persistence: the corresponding Map-backed
+booking and event can disappear after a restart while their SQLite admission
+and assignment rows remain. That persistence mismatch prevents treating this
+coursework architecture as a production deployment.
 
 ## Booking lifecycle
 
@@ -154,10 +165,61 @@ and process the FIFO queue. Hold and offer durations are configurable with
 `BOOKING_HOLD_MS` and `WAITLIST_OFFER_MS`; both default to 15 minutes.
 
 Event/booking state, offers, refund attempts, and operation locks are
-process-local. Only auth identity and token revocation data use SQLite. Running
-multiple server processes can therefore split ticket inventory and offers;
-the application must remain single-process until shared durable storage and
-cross-process transaction/locking are introduced.
+process-local. SQLite stores auth identity, token revocation, ticket admissions,
+and staff assignments. Running multiple server processes can therefore split
+ticket inventory and offers; the application must remain single-process until
+shared durable storage and cross-process transaction/locking are introduced.
+
+## Build 9 signed tickets and check-in
+
+`TicketTokenService` signs a base64url payload with HMAC-SHA256 using the
+separate, required `TICKET_SIGNING_SECRET`. It accepts only the booking
+reference and issued-at timestamp, compares signatures with
+`timingSafeEqual`, and rejects malformed, modified, or future-issued tokens.
+The ticket token does not establish payment by itself: `BookingService`
+issues one only to the booking owner after payment, and `CheckinService`
+resolves the reference against the SQLite admission record and checks its
+event, paid status, and staff assignment.
+
+`SqliteAuthStore.atomicCheckIn` performs one conditional `UPDATE` requiring
+the requested booking reference and event, `status = 'paid'`, and a null
+check-in timestamp. A successful update stores the first check-in time;
+subsequent scans read that time and return a duplicate result. The update runs
+inside the existing SQLite `BEGIN IMMEDIATE` transaction. A process-local
+operation lock additionally serializes ordinary service operations, but is
+not the concurrency guarantee; the conditional SQLite update is tested using
+two independent worker-thread database connections.
+
+Booking and event lifecycle state still lives in Maps, so it is not atomically
+or durably coupled to the SQLite admission mirror across process restarts or
+multiple server instances. A future production design must persist the
+booking lifecycle and admission state together and coordinate refunds,
+cancellations, and check-in in shared transactions.
+
+The HTTP layer applies a self-only CSP, `X-Content-Type-Options`, and
+`Referrer-Policy` to static and API responses. Login and check-in limits use
+the socket peer address and do not trust forwarded headers; counters are
+process-local and reset on restart. The server must remain behind an explicitly
+trusted proxy policy before any forwarded client address can be used.
+
+The Build 9 attendee ticket page renders the signed ticket token as a QR
+Code Model 2 symbol using the vendored `public/js/qr.js` module. The encoder
+uses byte mode, error-correction level L, Reed-Solomon block encoding, format
+and version information, and QR versions 1 through 10. The QR contains only
+the signed ticket token; the attendee's name, email, and other personal data
+are not encoded. An accessible manual-code disclosure remains available when
+a scanner cannot be used.
+
+The staff check-in page can use the browser `BarcodeDetector` API with
+`getUserMedia` to read QR codes from the camera. Camera access starts only
+when staff explicitly press the scanner button, requires a secure browser
+context, and stops after a code is detected or the staff member stops the
+scanner or leaves the page. Browsers without QR detection support, denied
+camera permission, or missing cameras retain the manual signed-code workflow.
+The browser scanner delegates image decoding to the native API; the vendored
+module's matrix decoder validates generated QR matrices and is not a camera
+image decoder. Browser support for `BarcodeDetector` varies, so manual entry
+remains the compatibility fallback.
 
 ## Build 7 request flow
 

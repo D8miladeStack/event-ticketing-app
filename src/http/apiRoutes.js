@@ -24,6 +24,8 @@ export function registerApiRoutes(router, {
   authService,
   repository,
   tokenService,
+  ticketTokenService,
+  checkinService,
   waitlistService,
   seatService,
   secureCookies = false
@@ -92,6 +94,23 @@ export function registerApiRoutes(router, {
     sendJson(response, 200, { event });
   });
 
+  router.register('POST', '/api/events/:id/staff', async ({ request, response, params, body }) => {
+    const user = requireRole(await requireUser({ request }), 'organizer');
+    const assignment = requireObject(body, 'Staff assignment');
+    const result = await eventService.assignStaffToEvent(
+      user.id,
+      params.id,
+      assignment.staffUserId
+    );
+    sendJson(response, 201, { assignment: result });
+  });
+
+  router.register('GET', '/api/staff/events', async ({ request, response }) => {
+    const user = requireRole(await requireUser({ request }), 'staff');
+    const events = await eventService.listEventsForStaff(user.id);
+    sendJson(response, 200, { events });
+  });
+
   router.register('GET', '/api/events', async ({ response, url }) => {
     const events = await eventService.searchPublishedEvents(url.searchParams);
     sendJson(response, 200, { events });
@@ -132,6 +151,14 @@ export function registerApiRoutes(router, {
     );
     sendJson(response, 200, { booking });
   });
+
+  if (ticketTokenService) {
+    router.register('GET', '/api/bookings/:reference/ticket', async ({ request, response, params }) => {
+      const user = requireRole(await requireUser({ request }), 'attendee');
+      const ticket = await bookingService.getTicketToken(user.id, params.reference);
+      sendJson(response, 200, ticket);
+    });
+  }
 
   router.register('POST', '/api/bookings/:reference/pay', async ({ request, response, params, body }) => {
     const user = requireRole(await requireUser({ request }), 'attendee');
@@ -182,6 +209,27 @@ export function registerApiRoutes(router, {
     const result = await seatService.accept(user.id, params.id);
     sendJson(response, 200, result);
   });
+
+  if (checkinService) {
+    router.register('POST', '/api/checkin', async ({ request, response, body }) => {
+      const user = requireRole(await requireUser({ request }), 'staff');
+      const result = await checkinService.checkIn(
+        user.id,
+        requireObject(body, 'Check-in')
+      );
+      if (result.duplicate) {
+        sendJson(response, 409, {
+          error: {
+            code: 'DUPLICATE',
+            message: 'This ticket was already checked in.',
+            checkedInAt: result.checkedInAt
+          }
+        });
+        return;
+      }
+      sendJson(response, 200, result);
+    });
+  }
 
   return router;
 }

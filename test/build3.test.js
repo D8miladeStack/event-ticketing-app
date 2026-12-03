@@ -302,6 +302,7 @@ test('server configuration defaults invalid or absent ports to 3000', () => {
     host: 'localhost',
     secureCookies: false,
     jwtSecret: undefined,
+    ticketSigningSecret: undefined,
     organizerInviteCode: undefined,
     staffInviteCode: undefined,
     authDatabasePath: resolve(process.cwd(), 'data', 'build7-auth.sqlite'),
@@ -313,12 +314,16 @@ test('server configuration defaults invalid or absent ports to 3000', () => {
     host: 'localhost',
     secureCookies: false,
     jwtSecret: undefined,
+    ticketSigningSecret: undefined,
     organizerInviteCode: undefined,
     staffInviteCode: undefined,
     authDatabasePath: resolve(process.cwd(), 'data', 'build7-auth.sqlite'),
     bookingHoldMs: 900000,
     waitlistOfferMs: 900000
   });
+  assert.equal(getConfig({
+    TICKET_SIGNING_SECRET: 'separate-ticket-signing-secret'
+  }).ticketSigningSecret, 'separate-ticket-signing-secret');
   assert.equal(getConfig({
     BOOKING_HOLD_MS: '60000',
     WAITLIST_OFFER_MS: '120000'

@@ -121,7 +121,9 @@ Logout revokes the active token. See
 [docs/api-examples.md](docs/api-examples.md) for setup and endpoint examples.
 
 Build 7 users and revoked token IDs are persisted in the built-in Node.js
-SQLite auth store. Privileged invitations are one-use per server process.
+SQLite auth store. Build 9 also persists ticket-admission state and
+event-to-staff assignments in that SQLite database. Privileged invitations
+are one-use per server process.
 Events, bookings, waitlists, timed offers, and refund attempts remain in the
 existing Map-backed, process-local repository and reset when the server
 restarts. Passwords are stored as salted scrypt hashes. This is suitable for
@@ -137,6 +139,28 @@ Build 8 booking holds and waitlist-offer windows default to 15 minutes. Set
 milliseconds to change either duration. Booking holds, offers, and refunds
 remain in process-local memory; these settings do not make a multi-process
 deployment safe.
+
+## Build 9 signed ticket and staff check-in
+
+The Build 9 API requires both `JWT_SECRET` and a separate
+`TICKET_SIGNING_SECRET`, each containing at least 32 bytes. There are no
+production defaults; use unique random values from a deployment secret store.
+See [.env.example](.env.example) for variable names and placeholder values.
+Paid bookings can retrieve a signed code containing only the booking reference
+and issue time. Staff accounts must be assigned to an event by its organizer.
+Check-in verifies the signature, event assignment, and paid ticket record, then
+uses a conditional SQLite update to admit a ticket only once. Login and
+check-in attempts are limited per socket peer IP; limits are process-local.
+
+The attendee page renders a QR code containing only the signed ticket token;
+the staff check-in page can scan it with the browser's native `BarcodeDetector`
+API. Camera access requires HTTPS or localhost, browser camera permission, and
+support for QR detection. Where native QR detection is unavailable, staff can
+paste or enter the signed ticket code manually. The implementation and its
+UTF-8, capacity, and scanner lifecycle tests are in `public/js/qr.js`,
+`public/js/pages/tickets.js`, `public/js/pages/checkin.js`, and
+`test/build9.test.js`. See [docs/security-checklist.md](docs/security-checklist.md)
+for security controls and deployment limitations.
 
 ## Build 3 architecture and Build 4/7 API
 

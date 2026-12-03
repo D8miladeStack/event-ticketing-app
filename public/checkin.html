@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f5f4ef">
+    <title>Staff check-in | Gather</title>
+    <link rel="stylesheet" href="/css/styles.css">
+    <script type="module" src="/js/pages/checkin.js"></script>
+    <script type="module" src="/js/navigation.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to check-in</a>
+    <header class="site-header">
+      <div class="shell header-inner">
+        <a class="brand" href="/index.html" aria-label="Gather home">
+          <span class="brand-mark" aria-hidden="true">g.</span>
+          <span>gather<span class="brand-period">.</span></span>
+        </a>
+        <nav id="site-nav" class="site-nav" aria-label="Main navigation">
+          <a href="/index.html">Discover</a>
+        </nav>
+        <span class="header-note">Good things happen together</span>
+      </div>
+    </header>
+    <main id="main-content" class="shell page-main auth-main">
+      <section class="auth-panel" aria-labelledby="page-title">
+        <p class="eyebrow">At the door</p>
+        <h1 id="page-title">Staff check-in</h1>
+        <p class="intro-copy">Choose an assigned event, scan the ticket QR code when your browser supports camera scanning, or enter the signed code manually.</p>
+        <p id="staff-account-id" class="field-hint" hidden></p>
+        <p id="page-status" class="feedback" role="status" aria-live="polite">
+          Checking your staff account…
+        </p>
+        <form id="checkin-form" class="auth-form" hidden>
+          <div class="field">
+            <label for="event-id">Assigned event</label>
+            <select id="event-id" name="eventId" required></select>
+          </div>
+          <div class="scanner-method" role="group" aria-label="Check-in method">
+            <button id="start-scanner" class="button button-primary" type="button">Start camera scanner</button>
+            <button id="stop-scanner" class="button button-secondary" type="button" hidden>Stop camera scanner</button>
+            <p id="scanner-status" class="field-hint" role="status" aria-live="polite">Camera remains off until you start it.</p>
+          </div>
+          <div id="scanner-preview" class="scanner-preview" hidden>
+            <video id="scanner-video" autoplay muted playsinline aria-label="Camera preview for ticket QR scanning"></video>
+            <div class="scanner-frame" aria-hidden="true"></div>
+          </div>
+          <div class="manual-checkin-divider"><span>or enter manually</span></div>
+          <div class="field">
+            <label for="ticket-token">Signed ticket code</label>
+            <textarea id="ticket-token" name="token" rows="4" autocomplete="off" spellcheck="false"></textarea>
+          </div>
+          <button id="manual-checkin" class="button button-secondary" type="submit">Check in manually</button>
+        </form>
+      </section>
+    </main>
+    <footer class="site-footer">
+      <div class="shell footer-inner">
+        <a class="brand brand-small" href="/index.html"><span class="brand-mark" aria-hidden="true">g.</span><span>gather<span class="brand-period">.</span></span></a>
+        <p>Local moments, thoughtfully gathered.</p>
+      </div>
+    </footer>
+  </body>
+</html>

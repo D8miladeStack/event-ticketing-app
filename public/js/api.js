@@ -1,12 +1,12 @@
 import { getAccessToken } from './authToken.js';
 
 export class ApiError extends Error {
-  constructor(code, message, status = 0) {
+  constructor(code, message, status = 0, body = null) {
     super(message);
     this.name = 'ApiError';
     this.code = code;
     this.status = status;
-    this.body = { error: { code, message } };
+    this.body = body ?? { error: { code, message } };
   }
 }
 
@@ -67,7 +67,7 @@ export async function apiRequest(path, {
     if (authenticated && response.status === 401) {
       notifySessionExpired();
     }
-    throw new ApiError(code, message, response.status);
+    throw new ApiError(code, message, response.status, data);
   }
 
   return data;
@@ -166,6 +166,21 @@ export function listMyBookings() {
   return apiRequest('/api/bookings');
 }
 
+export function getBookingTicket(reference) {
+  return apiRequest(`/api/bookings/${encodeURIComponent(reference)}/ticket`);
+}
+
+export function checkInTicket(token, eventId) {
+  return apiRequest('/api/checkin', {
+    method: 'POST',
+    body: { token, eventId }
+  });
+}
+
+export function listStaffEvents() {
+  return apiRequest('/api/staff/events');
+}
+
 export function listOrganizerEvents() {
   return apiRequest('/api/organizer/events');
 }
@@ -190,5 +205,12 @@ export function publishEvent(eventId) {
 export function unpublishEvent(eventId) {
   return apiRequest(`/api/events/${encodeURIComponent(eventId)}/unpublish`, {
     method: 'POST'
+  });
+}
+
+export function assignStaffToEvent(eventId, staffUserId) {
+  return apiRequest(`/api/events/${encodeURIComponent(eventId)}/staff`, {
+    method: 'POST',
+    body: { staffUserId }
   });
 }

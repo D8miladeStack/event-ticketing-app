@@ -10,12 +10,14 @@ HTTPS reverse proxy and set `SECURE_COOKIES=true`; keep this server on
 loopback.
 
 Set `JWT_SECRET` to a server-only value of at least 32 bytes before starting
-`npm start`. Set `ORGANIZER_INVITE_CODE` if the course demonstration needs an
-organizer account. The code is accepted only by organizer signup and only once
-per server process. Public signup creates attendees by default; staff signup
-requires the separate `STAFF_INVITE_CODE`. Organizer and staff invitations can
-each be used once per server process. The browser session is an HttpOnly,
-SameSite=Strict cookie.
+`npm start`, and set a separate `TICKET_SIGNING_SECRET` of at least 32 bytes
+for signed admission codes. Neither secret has a production default; keep both
+server-side and use distinct random values. Set `ORGANIZER_INVITE_CODE` if the
+course demonstration needs an organizer account; it is accepted only during
+organizer signup and once per server process. Public signup creates attendees
+by default; staff signup requires the separate `STAFF_INVITE_CODE`. Organizer
+and staff invitations can each be used once per server process. The browser
+session is an HttpOnly, SameSite=Strict cookie.
 Cookie-authenticated write requests require a matching `Origin` header.
 
 ## Sign up and authenticate
@@ -92,12 +94,16 @@ curl -s -X POST http://localhost:3000/api/auth/logout \
 | `POST /api/events/:id/tiers` | Bearer token or cookie | Organizer | Must own the event |
 | `POST /api/events/:id/publish` | Bearer token or cookie | Organizer | Must own the event |
 | `POST /api/events/:id/unpublish` | Bearer token or cookie | Organizer | Must own the event |
+| `POST /api/events/:id/staff` | Bearer token or cookie | Organizer | Must own the event; target account must have staff role |
+| `GET /api/staff/events` | Bearer token or cookie | Staff | Returns only assigned published events |
 | `GET /api/organizer/events` | Bearer token or cookie | Organizer | Returns only the authenticated organizer's events |
 | `POST /api/bookings` | Bearer token or cookie | Attendee | Booking is assigned to authenticated attendee |
 | `GET /api/bookings` | Bearer token or cookie | Attendee | Returns only the authenticated attendee's bookings |
 | `GET /api/bookings/:reference` | Bearer token or cookie | Attendee | Must own the booking |
+| `GET /api/bookings/:reference/ticket` | Bearer token or cookie | Attendee | Must own a paid booking |
 | `POST /api/bookings/:reference/pay` | Bearer token or cookie | Attendee | Must own the booking |
 | `POST /api/bookings/:reference/cancel` | Bearer token or cookie | Attendee | Must own the booking |
+| `POST /api/checkin` | Bearer token or cookie | Staff | Must be assigned to the submitted event |
 
 ## Create, configure, and publish an event
 
@@ -178,8 +184,60 @@ curl -s -X POST http://localhost:3000/api/bookings/BOOKING_REFERENCE/cancel \
 ```
 
 An unpaid booking can be cancelled by its owner and its seats are restored.
-Paid-booking refunds are outside this build. The current mock backend does not
-implement server-enforced booking-hold expiry.
+Paid cancellation uses the mock refund gateway and applies the configured
+refund policy. Booking holds and waitlist-offer durations are enforced by the
+Build 8 services.
+
+## Build 9 signed ticket and staff check-in
+
+A successful payment creates a SQLite ticket-admission record. The attendee
+can fetch a signed ticket code for their paid booking:
+
+```sh
+curl -s http://localhost:3000/api/bookings/BOOKING_REFERENCE/ticket \
+  -b "$HOME/attendee.cookies"
+```
+
+The HMAC-SHA256 payload contains only the booking reference and issued-at
+timestamp. Do not copy personal information into a ticket token or QR code.
+The attendee tickets page renders this signed token as a QR code. Staff can
+scan it with the native browser `BarcodeDetector` API, or paste the displayed
+signed code into the manual-entry field. Camera scanning requires HTTPS or
+localhost, permission, and native QR detection support in the browser; manual
+entry remains available where camera scanning is unsupported.
+
+An organizer assigns a provisioned staff account to an owned event. The staff
+member can obtain their account ID from the staff check-in page and give it to
+the organizer for assignment:
+
+```sh
+curl -s -X POST http://localhost:3000/api/events/EVENT_ID/staff \
+  -b "$HOME/organizer.cookies" \
+  -H 'Origin: http://localhost:3000' \
+  -H 'content-type: application/json' \
+  -d '{"staffUserId":"STAFF_USER_ID"}'
+
+curl -s http://localhost:3000/api/staff/events \
+  -b "$HOME/staff.cookies"
+
+curl -s -X POST http://localhost:3000/api/checkin \
+  -b "$HOME/staff.cookies" \
+  -H 'Origin: http://localhost:3000' \
+  -H 'content-type: application/json' \
+  -d '{"token":"SIGNED_TICKET_CODE","eventId":"EVENT_ID"}'
+```
+
+The first successful response contains `checkedInAt`. A repeated scan returns
+HTTP 409 and the original timestamp. The admission is guarded by one
+conditional SQLite `UPDATE`; role, event assignment, signature, paid status,
+and event ID are verified before admission. Event and booking records remain
+Map-backed, however, so they are not durable or coordinated with SQLite ticket
+records across restarts or multiple server instances.
+
+Login and check-in requests are rate-limited per socket peer IP. The limiter
+does not trust `X-Forwarded-For`; its counters are process-local and reset
+when the server restarts. Static and API responses include CSP,
+`X-Content-Type-Options`, and `Referrer-Policy` headers.
 
 ## Error responses
 

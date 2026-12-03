@@ -8,7 +8,9 @@ import { EventService } from './services/eventService.js';
 import { BookingService } from './services/bookingService.js';
 import { createMockPaymentGateway } from './lib/mockPaymentGateway.js';
 import { TokenService } from './lib/token.js';
+import { TicketTokenService } from './lib/ticketToken.js';
 import { AuthService } from './services/authService.js';
+import { CheckinService } from './services/checkinService.js';
 import { createSystemClock } from './lib/clock.js';
 import { WaitlistService } from './services/waitlistService.js';
 import { SeatService } from './services/seatService.js';
@@ -19,6 +21,7 @@ export function createApplicationOptions({
   jwtSecret = config.jwtSecret,
   organizerInviteCode = config.organizerInviteCode,
   staffInviteCode = config.staffInviteCode,
+  ticketSigningSecret = config.ticketSigningSecret,
   secureCookies = config.secureCookies,
   authDatabasePath = config.authDatabasePath,
   bookingHoldMs = config.bookingHoldMs,
@@ -30,6 +33,11 @@ export function createApplicationOptions({
   const tokenService = new TokenService({
     secret: jwtSecret,
     revocationStore: repository
+  });
+  const ticketTokenService = new TicketTokenService({
+    secret: ticketSigningSecret,
+    loginSecret: jwtSecret,
+    clock: () => clock.now()
   });
   const authService = new AuthService({
     repository,
@@ -67,6 +75,14 @@ export function createApplicationOptions({
       clock,
       seatService,
       holdMs: bookingHoldMs,
+      operationLock,
+      ticketTokenService
+    }),
+    ticketTokenService,
+    checkinService: new CheckinService({
+      repository,
+      ticketTokenService,
+      clock,
       operationLock
     }),
     waitlistService,
@@ -85,6 +101,7 @@ export function startServer({
   jwtSecret = config.jwtSecret,
   organizerInviteCode = config.organizerInviteCode,
   staffInviteCode = config.staffInviteCode,
+  ticketSigningSecret = config.ticketSigningSecret,
   secureCookies = config.secureCookies,
   authDatabasePath = config.authDatabasePath,
   bookingHoldMs = config.bookingHoldMs,
@@ -108,6 +125,7 @@ export function startServer({
       jwtSecret,
       organizerInviteCode,
       staffInviteCode,
+      ticketSigningSecret,
       secureCookies: resolvedSecureCookies,
       authDatabasePath,
       bookingHoldMs,

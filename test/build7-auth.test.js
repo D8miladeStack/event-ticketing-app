@@ -201,7 +201,7 @@ test('Build 7 organizer invitation is server-validated and consumed once under c
     }
   });
 
-  test('Build 7 staff signup requires and consumes a server-configured invitation', async (t) => {
+  await t.test('Build 7 staff signup requires and consumes a server-configured invitation', async (t) => {
     const { baseUrl } = await createApi(t, { staffInviteCode: 'staff-invite-for-course' });
     const missingInvite = await request(baseUrl, '/api/auth/signup', {
       method: 'POST',
@@ -233,7 +233,7 @@ test('Build 7 organizer invitation is server-validated and consumed once under c
     assert.strictEqual(reusedInvite.status, 403);
   });
 
-  test('Build 7 concurrent duplicate signups create exactly one account', async (t) => {
+  await t.test('Build 7 concurrent duplicate signups create exactly one account', async (t) => {
     const { baseUrl, repository } = await createApi(t);
     const signup = () => request(baseUrl, '/api/auth/signup', {
       method: 'POST',

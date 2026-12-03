@@ -178,6 +178,80 @@ document. The explicit local assumptions are recorded in
   were used instead, and the missing debugging exercise cannot be claimed as
   reproduced or completed.
 
+  ## Build 9 signed tickets and staff check-in
+
+  - Requested a separate HMAC-SHA256 ticket-token service, paid-booking ticket
+    issuance, event-assigned staff check-in with database-level duplicate
+    prevention, security headers, login/check-in rate limits, CI, and security
+    documentation while preserving the existing application.
+  - Added `src/lib/ticketToken.js`. Ticket payloads contain only a booking
+    reference and issued-at timestamp; signatures use a required
+    `TICKET_SIGNING_SECRET` distinct from `JWT_SECRET` and are compared in
+    constant time. The server issues codes only to the owner of an eligible paid
+    booking.
+  - Added SQLite ticket-admission and event/staff assignment records to
+    `src/repositories/sqliteAuthStore.js`. Check-in uses one conditional
+    `UPDATE` inside a SQLite transaction, with tests using two independent
+    worker-thread connections to prove exactly one admission succeeds.
+    `src/services/checkinService.js` and the API reject invalid signatures,
+    wrong events, ineligible ticket states, attendees/organizers, and staff not
+    assigned to that event. A duplicate response includes the original check-in
+    timestamp.
+  - Added the paste-based staff workflow and signed-code text display to the
+    existing browser UI, security response headers, socket-IP login/check-in
+    limits, the Node 22 GitHub Actions workflow, `.env.example`, and
+    `docs/security-checklist.md`. Updated API, architecture, and README
+    documentation to describe the actual behavior and limitations.
+  - The QR follow-up implementation adds a vendored `public/js/qr.js` encoder
+    for QR Code Model 2 byte mode, error-correction level L, versions 1–10,
+    including Reed-Solomon block generation/interleaving and version metadata.
+    The decoder restores interleaved data blocks and validates their
+    Reed-Solomon checks before returning the UTF-8 payload.
+  - The attendee ticket page renders the signed token as a QR canvas and keeps
+    the signed manual code available. The staff page uses `getUserMedia` and
+    the native `BarcodeDetector` QR format when supported, stops the camera
+    after a successful detection, and retains manual entry for unsupported
+    browsers or camera failures. No external QR package or CDN is used.
+  - Implementation is prepared for the next validation phase. QR decoding on
+    camera frames is provided by the browser's native detector, not by the
+    matrix round-trip helper in `qr.js`; native detector support varies by
+    browser, so manual entry remains the compatibility fallback.
+  - A genuine implementation mistake was caught during verification: the first
+    focused test run could not load `src/http/app.js` because the destructured
+    application options contained duplicate `ticketTokenService` and
+    `checkinService` parameters. The duplicate parameters were removed and the
+    focused tests then passed. During browser verification, the tier form's
+    visible labels were also found not to be associated with their inputs; IDs
+    and matching `for` attributes were added.
+  - The first full-suite run found that the existing exact configuration test
+    did not expect the new optional `ticketSigningSecret` field. The test
+    expectation was updated to include the field and verify its environment
+    mapping. The subsequent complete suite passed.
+  - Focused command executed:
+    `npm.cmd test -- test/build9.test.js test/build6-ui.test.js test/build7-frontend.test.js`
+    — 19 passed, 0 failed.
+  - Full command executed:
+    `npm.cmd test` — 183 passed, 0 failed.
+  - Final validation passed: `node --check` for every JavaScript file under
+    `src/`, `public/`, and `test/`; `git diff --check`; and a local inspection
+    that `.github/workflows/ci.yml` contains push and pull-request triggers,
+    Node.js 22, `npm ci`, and `npm test`.
+  - A browser-driven local workflow verified organizer signup, event/tier
+    creation and publication, staff assignment, attendee signup and booking,
+    mock payment, signed-code display, staff login, successful admission, and
+    duplicate-scan rejection displaying the first timestamp. This was a manual
+    browser run, not a committed automated browser test. Automated tests also
+    cover forged, cancelled, refunded, wrong-event, wrong-role, and unauthorized
+    staff scans.
+  - Remaining architectural limitations: events, bookings, inventory, and
+    booking lifecycle state remain process-local Maps, while ticket admissions
+    and staff assignments persist in SQLite. They are not one durable,
+    cross-process transaction; the application must not be deployed as a
+    multi-instance ticketing service. Rate-limit counters are process-local and
+    reset on restart. The server ignores forwarded IP headers without a trusted
+    proxy configuration. The integrated CI workflow has not yet run on GitHub;
+    its YAML was inspected locally.
+
 ## Build 8 audit defect corrections
 
 - Corrected tickets-page rendering so booking cards and active waitlist offers

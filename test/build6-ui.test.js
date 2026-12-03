@@ -67,6 +67,14 @@ class FakeElement extends FakeNode {
     this.listeners.set(name, handler);
   }
 
+  getContext(type) {
+    if (type !== '2d') return null;
+    return {
+      fillStyle: '',
+      fillRect() {}
+    };
+  }
+
   dispatch(name) {
     this.listeners.get(name)?.({ type: name, target: this });
   }
@@ -154,6 +162,9 @@ test('tickets page keeps active waitlist offers visible after bookings finish lo
           status: 'paid'
         }]
       }),
+      getBookingTicket: async (reference) => ({
+        token: 'eyJib29raW5nUmVmZXJlbmNlIjoiVEtULUFCMjNDREVGIiwiaXNzdWVkYXQiOjE3OTY0MDAwMDB9.aBCdEfGh'
+      }),
       listWaitlistOffers: async () => ({
         offers: [{
           id: 'offer-1',
@@ -167,6 +178,7 @@ test('tickets page keeps active waitlist offers visible after bookings finish lo
     assert.strictEqual(list.textContent.includes('Future Event'), true);
     assert.strictEqual(list.textContent.includes('Waitlist seat offer'), true);
     assert.strictEqual(list.textContent.includes('Accept offer'), true);
+    assert.strictEqual(list.textContent.includes('eyJib29raW5nUmVmZXJlbmNlIjoiVEtULUFCMjNDREVGIiwiaXNzdWVkYXQiOjE3OTY0MDAwMDB9.aBCdEfGh'), true);
   });
 });
 
