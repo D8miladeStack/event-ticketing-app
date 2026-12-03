@@ -44,6 +44,7 @@ export function getConfig(environment = process.env) {
     host,
     secureCookies: environment.SECURE_COOKIES === 'true',
     jwtSecret: environment.JWT_SECRET,
+    ticketSigningSecret: environment.TICKET_SIGNING_SECRET,
     organizerInviteCode: environment.ORGANIZER_INVITE_CODE,
     staffInviteCode: environment.STAFF_INVITE_CODE,
     authDatabasePath,

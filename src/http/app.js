@@ -6,6 +6,8 @@ import { DomainError } from '../domain/errors.js';
 import { Router } from './router.js';
 import { registerApiRoutes } from './apiRoutes.js';
 import { clearSessionCookie, getSessionCookie } from './sessionCookie.js';
+import { applySecurityHeaders } from './securityHeaders.js';
+import { RateLimiter } from '../lib/rateLimit.js';
 
 const DEFAULT_PUBLIC_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../../public');
 const MAX_JSON_BODY_BYTES = 1024 * 1024;
@@ -47,6 +49,8 @@ function statusForError(error) {
       return 402;
     case 'FORBIDDEN':
       return 403;
+    case 'INVALID':
+      return 400;
     case 'NOT_FOUND':
       return 404;
     case 'INVALID_STATE':
@@ -57,6 +61,7 @@ function statusForError(error) {
     case 'OFFER_EXPIRED':
     case 'BOOKING_EXPIRED':
     case 'EVENT_STARTED':
+    case 'DUPLICATE':
       return 409;
     case 'METHOD_NOT_ALLOWED':
       return 405;
@@ -179,9 +184,12 @@ export function createApp({
   authService,
   repository,
   tokenService,
+  ticketTokenService,
+  checkinService,
   waitlistService,
   seatService,
-  secureCookies = false
+  secureCookies = false,
+  rateLimiter = new RateLimiter()
 } = {}) {
   if (!(router instanceof Router)) {
     throw new TypeError('The HTTP application requires a Router instance.');
@@ -203,6 +211,8 @@ export function createApp({
       authService,
       repository,
       tokenService,
+      ticketTokenService,
+      checkinService,
       waitlistService,
       seatService,
       secureCookies
@@ -210,8 +220,31 @@ export function createApp({
   }
 
   return async function handleRequest(request, response) {
+    applySecurityHeaders(response);
     try {
       const url = new URL(request.url, 'http://localhost');
+      const rateLimitScope = request.method === 'POST' && url.pathname === '/api/auth/login'
+        ? 'login'
+        : request.method === 'POST' && url.pathname === '/api/checkin'
+          ? 'checkin'
+          : null;
+      if (rateLimitScope) {
+        const result = rateLimiter.consume(
+          rateLimitScope,
+          request.socket?.remoteAddress
+        );
+        if (!result.allowed) {
+          request.resume();
+          response.setHeader('Retry-After', String(result.retryAfterSeconds));
+          sendJson(response, 429, {
+            error: {
+              code: 'RATE_LIMITED',
+              message: 'Too many attempts. Please wait before trying again.'
+            }
+          });
+          return;
+        }
+      }
       const body = await readJsonBody(request);
       const route = router.match(request.method, url.pathname);
 

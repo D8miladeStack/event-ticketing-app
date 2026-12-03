@@ -25,7 +25,12 @@ export function initializeLoginPage(root = document, navigate = (path) => {
         String(data.get('password') ?? '')
       );
       showStatus(status, 'You are signed in.', 'success');
-      navigate(session.user.role === 'organizer' ? '/organizer.html' : '/tickets.html');
+      const destination = session.user.role === 'organizer'
+        ? '/organizer.html'
+        : session.user.role === 'staff'
+          ? '/checkin.html'
+          : '/tickets.html';
+      navigate(destination);
     } catch (error) {
       showStatus(status, error.message || 'Sign in failed. Please try again.', 'error');
       submit.disabled = false;

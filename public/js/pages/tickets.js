@@ -1,12 +1,14 @@
 import {
   acceptWaitlistOffer,
   cancelBooking,
+  getBookingTicket,
   listMyBookings,
   listWaitlistOffers,
   previewCancellation
 } from '../api.js';
 import { initializeSession } from '../session.js';
 import { el, formatPrice } from '../ui.js';
+import { createQrCanvas, validateTicketQrToken } from '../qr.js';
 
 function showStatus(element, message, type = 'info') {
   element.hidden = !message;
@@ -14,7 +16,7 @@ function showStatus(element, message, type = 'info') {
   element.textContent = message;
 }
 
-function bookingCard(booking, onCancel) {
+function bookingCard(booking, onCancel, ticket = null) {
   const card = el('article', { className: 'record-card' }, [
     el('div', { className: 'record-card-heading' }, [
       el('div', {}, [
@@ -38,6 +40,45 @@ function bookingCard(booking, onCancel) {
       ])
     ])
   ]);
+  if (booking.status === 'paid' && ticket?.token) {
+    const qrSection = el('section', {
+      className: 'ticket-access',
+      'aria-label': 'Paid admission QR ticket'
+    }, [
+      el('p', { className: 'field-hint' }, 'Generating QR ticket…')
+    ]);
+    card.append(qrSection);
+    try {
+      validateTicketQrToken(ticket.token);
+      const qrCanvas = createQrCanvas(ticket.token, {
+        ticketToken: true,
+        moduleSize: 5,
+        quietZone: 4,
+        ariaLabel: `QR ticket for booking ${booking.reference}`
+      });
+      qrSection.replaceChildren(
+        el('p', { className: 'field-hint' }, 'QR admission ticket'),
+        qrCanvas,
+        el('details', { className: 'ticket-code-details' }, [
+          el('summary', {}, 'Show signed manual ticket code'),
+          el('code', {
+            className: 'ticket-token',
+            'aria-label': `Signed ticket code for booking ${booking.reference}`
+          }, ticket.token)
+        ])
+      );
+    } catch (error) {
+      qrSection.replaceChildren(el('p', {
+        className: 'feedback feedback-error',
+        role: 'status'
+      }, error?.message || 'Your QR ticket could not be generated.'));
+    }
+  } else if (booking.status === 'paid' && ticket?.error) {
+    card.append(el('p', {
+      className: 'feedback feedback-error',
+      role: 'status'
+    }, ticket.error));
+  }
   if (booking.status === 'pending' || booking.status === 'paid') {
     card.append(el('button', {
       className: 'button button-secondary',
@@ -52,6 +93,7 @@ export async function initializeTicketsPage(root = document, dependencies = {}) 
   const {
     initializeSession: initializeCurrentSession = initializeSession,
     listMyBookings: fetchBookings = listMyBookings,
+    getBookingTicket: fetchBookingTicket = getBookingTicket,
     listWaitlistOffers: fetchOffers = listWaitlistOffers,
     acceptWaitlistOffer: sendOfferAcceptance = acceptWaitlistOffer,
     cancelBooking: sendCancellation = cancelBooking,
@@ -114,9 +156,16 @@ export async function initializeTicketsPage(root = document, dependencies = {}) 
         ]));
         return;
       }
-      const content = bookings.map((booking) => bookingCard(
-        booking,
-        async (selected, card) => {
+      const content = await Promise.all(bookings.map(async (booking) => {
+        let ticket = null;
+        if (booking.status === 'paid') {
+          try {
+            ticket = await fetchBookingTicket(booking.reference);
+          } catch (error) {
+            ticket = { error: error.message || 'Ticket code could not be loaded.' };
+          }
+        }
+        return bookingCard(booking, async (selected, card) => {
           const button = card.querySelector('button');
           let expectedRefund = 'No payment refund will be issued.';
           if (selected.status === 'paid') {
@@ -144,8 +193,8 @@ export async function initializeTicketsPage(root = document, dependencies = {}) 
             showStatus(status, error.message || 'Booking could not be cancelled.', 'error');
             button.disabled = false;
           }
-        }
-      ));
+        }, ticket);
+      }));
 
       for (const offer of offers) {
         const countdown = el('p', {}, '');

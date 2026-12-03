@@ -36,7 +36,15 @@ function toApiBooking(booking) {
 }
 
 export class BookingService {
-  constructor({ repository, paymentGateway, clock, seatService, holdMs = DEFAULT_HOLD_MS, operationLock }) {
+  constructor({
+    repository,
+    paymentGateway,
+    clock,
+    seatService,
+    holdMs = DEFAULT_HOLD_MS,
+    operationLock,
+    ticketTokenService
+  }) {
     if (!repository || !paymentGateway || typeof paymentGateway.charge !== 'function') {
       throw new TypeError('BookingService requires a repository and payment gateway.');
     }
@@ -49,6 +57,7 @@ export class BookingService {
     this.seatService = seatService;
     this.holdMs = holdMs;
     this.operationLock = operationLock ?? new OperationLock();
+    this.ticketTokenService = ticketTokenService ?? null;
   }
   async createBooking(userId, input) {
     const attendeeId = requireUserId(userId);
@@ -82,6 +91,23 @@ export class BookingService {
     const attendeeId = requireUserId(userId);
     const booking = await this.#ownedBooking(attendeeId, reference);
     return toApiBooking(booking);
+  }
+
+  async getTicketToken(userId, reference) {
+    const attendeeId = requireUserId(userId);
+    const booking = await this.#ownedBooking(attendeeId, reference);
+    const admission = this.repository.getTicketAdmission(booking.reference);
+    if (
+      booking.status !== 'paid' ||
+      !admission ||
+      admission.status !== 'paid'
+    ) {
+      throw new DomainError('INVALID_TRANSITION', 'Only paid, unused bookings can receive a ticket code.');
+    }
+    if (!this.ticketTokenService) {
+      throw new DomainError('INVALID_STATE', 'Ticket signing is not configured.');
+    }
+    return { token: this.ticketTokenService.sign(booking.reference) };
   }
 
   async previewCancellation(userId, reference) {
@@ -161,6 +187,7 @@ export class BookingService {
         currentBooking.status = 'paid';
 
         await this.repository.saveBooking(currentBooking);
+        this.repository.recordPaidTicket(currentBooking);
 
         return toApiBooking(currentBooking);
       });
@@ -177,7 +204,13 @@ export class BookingService {
 
       await this.repository.withTransaction(async (store) => {
         pendingBooking = await this.#ownedBooking(attendeeId, reference);
-        if (pendingBooking.status === 'cancelled' || pendingBooking.status === 'refunded') {
+        const admission = this.repository.getTicketAdmission(pendingBooking.reference);
+        if (
+          pendingBooking.status === 'cancelled' ||
+          pendingBooking.status === 'refunded' ||
+          pendingBooking.status === 'checked_in' ||
+          admission?.status === 'checked_in'
+        ) {
           throw new DomainError('INVALID_TRANSITION', `Booking cannot transition from "${pendingBooking.status}" to "cancelled".`);
         }
         operationNow = this.clock?.now?.() ?? Date.now();
@@ -248,11 +281,21 @@ export class BookingService {
 
       return this.repository.withTransaction(async (store) => {
         const booking = await this.#ownedBooking(attendeeId, reference);
-        if (booking.status === 'cancelled' || booking.status === 'refunded') {
+        const admission = this.repository.getTicketAdmission(booking.reference);
+        if (
+          booking.status === 'cancelled' ||
+          booking.status === 'refunded' ||
+          booking.status === 'checked_in' ||
+          admission?.status === 'checked_in'
+        ) {
           throw new DomainError('INVALID_TRANSITION', `Booking cannot transition from "${booking.status}" to "cancelled".`);
         }
         if (booking.status === 'paid') {
           assertTransition('paid', 'refunded');
+          if (admission?.status === 'paid' &&
+              !this.repository.updateTicketStatus(booking.reference, 'refunded')) {
+            throw new DomainError('INVALID_TRANSITION', 'The ticket is no longer refundable.');
+          }
           booking.status = 'refunded';
           booking.refund = {
             ...refund,

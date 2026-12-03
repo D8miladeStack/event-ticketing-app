@@ -44,6 +44,26 @@ export class SqliteAuthStore {
       );
       CREATE INDEX IF NOT EXISTS revoked_tokens_expiry
         ON revoked_tokens (expires_at);
+      CREATE TABLE IF NOT EXISTS ticket_admissions (
+        booking_reference TEXT PRIMARY KEY NOT NULL,
+        event_id TEXT NOT NULL,
+        status TEXT NOT NULL
+          CHECK (status IN ('paid', 'cancelled', 'refunded', 'checked_in')),
+        checked_in_at TEXT,
+        CHECK (
+          (status = 'checked_in' AND checked_in_at IS NOT NULL) OR
+          (status != 'checked_in' AND checked_in_at IS NULL)
+        )
+      );
+      CREATE TABLE IF NOT EXISTS staff_event_assignments (
+        event_id TEXT NOT NULL,
+        staff_user_id TEXT NOT NULL,
+        assigned_by TEXT NOT NULL,
+        assigned_at TEXT NOT NULL,
+        PRIMARY KEY (event_id, staff_user_id)
+      );
+      CREATE INDEX IF NOT EXISTS staff_assignments_user
+        ON staff_event_assignments (staff_user_id, event_id);
     `);
   }
 
@@ -132,6 +152,79 @@ export class SqliteAuthStore {
       INSERT OR REPLACE INTO revoked_tokens (token_id, expires_at)
       VALUES (?, ?)
     `).run(tokenId, expiresAt);
+  }
+
+  recordPaidTicket(bookingReference, eventId) {
+    this.beginTransaction();
+    this.#database.prepare(`
+      INSERT INTO ticket_admissions (booking_reference, event_id, status)
+      VALUES (?, ?, 'paid')
+    `).run(bookingReference, eventId);
+  }
+
+  updateTicketStatus(bookingReference, status) {
+    if (!['cancelled', 'refunded'].includes(status)) {
+      throw new TypeError('Ticket status must be cancelled or refunded.');
+    }
+    this.beginTransaction();
+    return Number(this.#database.prepare(`
+      UPDATE ticket_admissions
+      SET status = ?
+      WHERE booking_reference = ? AND status = 'paid'
+    `).run(status, bookingReference).changes) === 1;
+  }
+
+  findTicketAdmission(bookingReference) {
+    const row = this.#database.prepare(`
+      SELECT booking_reference, event_id, status, checked_in_at
+      FROM ticket_admissions
+      WHERE booking_reference = ?
+    `).get(bookingReference);
+    return row ? {
+      bookingReference: row.booking_reference,
+      eventId: row.event_id,
+      status: row.status,
+      checkedInAt: row.checked_in_at
+    } : null;
+  }
+
+  atomicCheckIn(bookingReference, eventId, checkedInAt) {
+    this.beginTransaction();
+    return Number(this.#database.prepare(`
+      UPDATE ticket_admissions
+      SET status = 'checked_in', checked_in_at = ?
+      WHERE booking_reference = ?
+        AND event_id = ?
+        AND status = 'paid'
+        AND checked_in_at IS NULL
+    `).run(checkedInAt, bookingReference, eventId).changes) === 1;
+  }
+
+  assignStaffToEvent(eventId, staffUserId, assignedBy, assignedAt) {
+    this.beginTransaction();
+    this.#database.prepare(`
+      INSERT INTO staff_event_assignments
+        (event_id, staff_user_id, assigned_by, assigned_at)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT (event_id, staff_user_id) DO UPDATE SET
+        assigned_by = excluded.assigned_by,
+        assigned_at = excluded.assigned_at
+    `).run(eventId, staffUserId, assignedBy, assignedAt);
+  }
+
+  isStaffAssignedToEvent(eventId, staffUserId) {
+    return Boolean(this.#database.prepare(`
+      SELECT 1 FROM staff_event_assignments
+      WHERE event_id = ? AND staff_user_id = ?
+    `).get(eventId, staffUserId));
+  }
+
+  listAssignedEventIds(staffUserId) {
+    return this.#database.prepare(`
+      SELECT event_id FROM staff_event_assignments
+      WHERE staff_user_id = ?
+      ORDER BY assigned_at, event_id
+    `).all(staffUserId).map((row) => row.event_id);
   }
 
   close() {

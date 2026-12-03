@@ -65,13 +65,13 @@ test('Build 7 rejects tampered, expired, malformed, and unsupported-algorithm to
   expectUnauthenticated(() => tokenService.verify(invalidAlgorithm));
 });
 
-test('Build 7 rejects invalid token claims and signing secrets', () => {
+test('Build 7 rejects invalid token claims and signing secrets', async (t) => {
   const tokenService = new TokenService({
     secret: SECRET,
     clock: () => 1_800_000_000
   });
 
-  test('Build 7 revokes a token until its expiry', async () => {
+  await t.test('Build 7 revokes a token until its expiry', async () => {
     const tokenService = new TokenService({
       secret: SECRET,
       clock: () => 1_800_000_000

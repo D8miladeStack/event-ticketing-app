@@ -3,5 +3,8 @@ dist/
 dist-ssr/
 *.local
 *.tmp
+.env
+.env.*
+!.env.example
 /ticketing-data.json
 /data/build7-auth.sqlite*
