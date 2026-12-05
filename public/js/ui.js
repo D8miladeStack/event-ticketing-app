@@ -1,3 +1,4 @@
+
 function setElementProperty(element, key, value) {
   if (value === null || value === undefined) {
     return;
@@ -9,11 +10,16 @@ function setElementProperty(element, key, value) {
         element.addEventListener(eventName, handler);
       }
     }
+
     return;
   }
 
   if (key.startsWith('on') && typeof value === 'function') {
-    element.addEventListener(key.slice(2).toLowerCase(), value);
+    element.addEventListener(
+      key.slice(2).toLowerCase(),
+      value
+    );
+
     return;
   }
 
@@ -23,6 +29,7 @@ function setElementProperty(element, key, value) {
         element.dataset[dataKey] = String(dataValue);
       }
     }
+
     return;
   }
 
@@ -51,7 +58,12 @@ function setElementProperty(element, key, value) {
 }
 
 function appendChild(element, child) {
-  if (child === null || child === undefined || child === false || child === true) {
+  if (
+    child === null ||
+    child === undefined ||
+    child === false ||
+    child === true
+  ) {
     return;
   }
 
@@ -59,10 +71,14 @@ function appendChild(element, child) {
     for (const item of child) {
       appendChild(element, item);
     }
+
     return;
   }
 
-  if (typeof child === 'object' && typeof child.nodeType === 'number') {
+  if (
+    typeof child === 'object' &&
+    typeof child.nodeType === 'number'
+  ) {
     element.append(child);
     return;
   }
@@ -80,19 +96,30 @@ export function el(tag, props = {}, children = []) {
   }
 
   appendChild(element, children);
+
   return element;
 }
 
 export function formatPrice(priceCents) {
-  if (!Number.isSafeInteger(priceCents) || priceCents < 0) {
-    throw new RangeError('Price must be a non-negative whole number of cents.');
+  if (
+    !Number.isSafeInteger(priceCents) ||
+    priceCents < 0
+  ) {
+    throw new RangeError(
+      'Price must be a non-negative whole number of cents.'
+    );
   }
 
   const naira = Math.floor(priceCents / 100);
   const kobo = priceCents % 100;
+
   const formattedNaira = new Intl.NumberFormat('en-NG', {
     maximumFractionDigits: 0
   }).format(naira);
 
-  return `₦${formattedNaira}${kobo === 0 ? '' : `.${String(kobo).padStart(2, '0')}`}`;
+  return `₦${formattedNaira}${
+    kobo === 0
+      ? ''
+      : `.${String(kobo).padStart(2, '0')}`
+  }`;
 }

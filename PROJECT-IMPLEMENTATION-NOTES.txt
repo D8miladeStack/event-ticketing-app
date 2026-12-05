@@ -1,0 +1,57 @@
+GATHER — ROLE FLOWS AND DEMO EVENT CATALOGUE
+
+Apply this replacement set to the root of your existing event-ticketing-app folder.
+The folder structure in this archive matches the project.
+
+Files included:
+- src/services/authService.js
+- src/domain/inventory.js
+- src/domain/eventSearch.js
+- src/services/eventService.js
+- src/server.js
+- src/seed/demoEvents.js
+- public/js/session.js
+- public/js/pages/login.js
+- public/js/pages/signup.js
+- public/js/pages/organizer.js
+- public/js/pages/home.js
+- public/js/pages/event.js
+- public/login.html
+- public/signup.html
+- public/organizer.html
+- public/index.html
+- public/css/styles.css
+- test/role-flows.test.js
+
+IMPORTANT PRESERVATION NOTES
+- This set intentionally does NOT replace public/js/navigation.js: the ZIP you supplied
+  already has role-aware navigation and hides role dashboards from signed-out visitors.
+- It intentionally does NOT replace public/js/ui.js: the supplied version is retained.
+- It does NOT include or overwrite any local database.
+- It does NOT restore the deleted .github/workflows/ci.yml from your local working tree.
+- Existing booking, payment, waitlist, QR and check-in logic is left intact.
+
+WHAT CHANGES
+- Login submits the selected attendee / organizer / staff role; the backend checks it.
+- Signup supports all three roles and keeps invitation codes server-validated.
+- Organizer and staff IDs are displayed after successful signup with Copy and Save actions.
+- The organizer dashboard displays the signed-in organizer's own ID and a copy action.
+- Event records now carry category and description fields.
+- Search matches event title, venue, category and description.
+- The app seeds 25 published Nigerian demo events with multiple ticket tiers at startup.
+- The seeder runs only for direct app startup (npm start / node src/server.js), not in
+  test-created servers.
+
+STARTUP
+- Keep JWT_SECRET and TICKET_SIGNING_SECRET configured in the server environment.
+- Keep ORGANIZER_INVITE_CODE and STAFF_INVITE_CODE configured server-side.
+- Never put invitation values in HTML or browser JavaScript.
+- Run: npm start
+
+TESTS
+- Added: test/role-flows.test.js
+- Added: test/login-rate-limit.test.js
+- Added: test/qr-scanner.test.js
+- The review environment passed all 166 tests under test/*.test.js.
+- The root server.test.js also requires the express and cors dependencies. Run npm.cmd ci
+  before npm.cmd test on the Windows project machine.

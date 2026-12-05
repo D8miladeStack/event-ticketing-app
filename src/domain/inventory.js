@@ -180,11 +180,25 @@ export function createEvent(store, input = {}) {
   const eventTitle = requiredText(title, 'Title');
   const eventCity = requiredText(city, 'City');
   const eventVenue = requiredText(venue, 'Venue');
+  const category = typeof input.category === 'string' && input.category.trim()
+    ? input.category.trim()
+    : 'Community';
+  const description = typeof input.description === 'string' && input.description.trim()
+    ? input.description.trim()
+    : 'Join your community for a memorable local event.';
+  if (category.length > 60) {
+    throw validationError('Event category must be 60 characters or fewer.');
+  }
+  if (description.length > 500) {
+    throw validationError('Event description must be 500 characters or fewer.');
+  }
   parseIsoDate(date, 'Event date');
 
   const event = {
     id: newId(store.events),
     title: eventTitle,
+    category,
+    description,
     city: eventCity,
     venue: eventVenue,
     date,
@@ -272,6 +286,8 @@ function summarizeEvent(store, event) {
   return {
     id: event.id,
     title: event.title,
+    category: event.category ?? 'Community',
+    description: event.description ?? 'Join your community for a memorable local event.',
     city: event.city,
     venue: event.venue,
     date: event.date,

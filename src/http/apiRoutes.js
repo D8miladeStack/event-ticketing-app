@@ -28,7 +28,8 @@ export function registerApiRoutes(router, {
   checkinService,
   waitlistService,
   seatService,
-  secureCookies = false
+  secureCookies = false,
+  rateLimiter
 }) {
   if (!eventService || !bookingService || !authService || !repository || !tokenService) {
     throw new TypeError('API routes require all application services and authentication dependencies.');
@@ -47,9 +48,35 @@ export function registerApiRoutes(router, {
   });
 
   router.register('POST', '/api/auth/login', async ({ request, response, body }) => {
-    const result = await authService.login(body);
-    setSessionCookie(response, request, result.token, secureCookies);
-    sendJson(response, 200, { token: result.token, user: result.user });
+    const loginAttempt = rateLimiter?.beginLoginAttempt(
+      request.socket?.remoteAddress,
+      body?.email
+    );
+
+    if (loginAttempt && !loginAttempt.allowed) {
+      response.setHeader('Retry-After', String(loginAttempt.retryAfterSeconds));
+      sendJson(response, 429, {
+        error: {
+          code: 'RATE_LIMITED',
+          message: `Too many unsuccessful sign-in attempts. Please try again in ${loginAttempt.retryAfterSeconds} seconds.`
+        }
+      });
+      return;
+    }
+
+    try {
+      const result = await authService.login(body);
+      loginAttempt?.succeed();
+      setSessionCookie(response, request, result.token, secureCookies);
+      sendJson(response, 200, { token: result.token, user: result.user });
+    } catch (error) {
+      if (error?.code === 'INVALID_CREDENTIALS') {
+        loginAttempt?.fail();
+      } else {
+        loginAttempt?.release();
+      }
+      throw error;
+    }
   });
 
   router.register('POST', '/api/auth/logout', async ({ request, response }) => {

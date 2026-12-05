@@ -12,7 +12,8 @@ const SECURITY_HEADERS = Object.freeze({
     "script-src 'self'",
     "script-src-attr 'none'",
     "style-src 'self'",
-    "style-src-attr 'none'"
+    "style-src-attr 'none'",
+    "worker-src 'self' blob:"
   ].join('; '),
 
   'Permissions-Policy': 'camera=(self)',

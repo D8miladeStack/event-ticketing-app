@@ -105,7 +105,9 @@ export function filterEvents(summaries, criteria = {}) {
     if (
       query &&
       !summary.title.toLowerCase().includes(query) &&
-      !summary.venue.toLowerCase().includes(query)
+      !summary.venue.toLowerCase().includes(query) &&
+      !(summary.category ?? '').toLowerCase().includes(query) &&
+      !(summary.description ?? '').toLowerCase().includes(query)
     ) {
       return false;
     }

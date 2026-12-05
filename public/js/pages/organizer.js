@@ -129,6 +129,9 @@ export async function initializeOrganizerPage(root = document) {
   const list = root.querySelector('#event-list');
   const createSection = root.querySelector('#create-event-section');
   const eventsSection = root.querySelector('#organizer-events-section');
+  const organizerIdPanel = root.querySelector('#organizer-id-panel');
+  const organizerIdValue = root.querySelector('#organizer-id-value');
+  const copyOrganizerIdButton = root.querySelector('#copy-organizer-id');
 
   showStatus(status, 'Checking your organizer account…');
   const session = await initializeSession();
@@ -149,6 +152,32 @@ export async function initializeOrganizerPage(root = document) {
   status.hidden = true;
   createSection.hidden = false;
   eventsSection.hidden = false;
+
+  if (organizerIdPanel && organizerIdValue && session.user.id) {
+    organizerIdValue.textContent = session.user.id;
+    organizerIdPanel.hidden = false;
+    copyOrganizerIdButton?.addEventListener('click', async () => {
+      try {
+        if (navigator.clipboard?.writeText) {
+          await navigator.clipboard.writeText(session.user.id);
+        } else {
+          const temporaryInput = document.createElement('textarea');
+          temporaryInput.value = session.user.id;
+          temporaryInput.setAttribute('readonly', '');
+          temporaryInput.style.position = 'absolute';
+          temporaryInput.style.left = '-9999px';
+          document.body.append(temporaryInput);
+          temporaryInput.select();
+          const copied = document.execCommand('copy');
+          temporaryInput.remove();
+          if (!copied) throw new Error('Copy is not available in this browser.');
+        }
+        showStatus(status, 'Your Organizer ID has been copied.', 'success');
+      } catch (error) {
+        showStatus(status, error.message || 'Your Organizer ID could not be copied.', 'error');
+      }
+    });
+  }
 
   async function loadEvents() {
     list.setAttribute('aria-busy', 'true');
@@ -238,6 +267,8 @@ export async function initializeOrganizerPage(root = document) {
     try {
       await createEvent({
         title: String(data.get('title') ?? '').trim(),
+        category: String(data.get('category') ?? '').trim(),
+        description: String(data.get('description') ?? '').trim(),
         city: String(data.get('city') ?? '').trim(),
         venue: String(data.get('venue') ?? '').trim(),
         startsAt: String(data.get('startsAt') ?? '')

@@ -39,6 +39,8 @@ function toApiEvent(event, tiers = []) {
   return {
     id: event.id,
     title: event.title,
+    category: event.category ?? 'Community',
+    description: event.description ?? 'Join your community for a memorable local event.',
     city: event.city,
     venue: event.venue,
     startsAt: event.date,
@@ -98,6 +100,8 @@ export class EventService {
     return this.repository.withTransaction(async (store) => {
       const event = createEvent(store, {
         title: input.title,
+        category: input.category,
+        description: input.description,
         city: input.city,
         venue: input.venue,
         date: input.startsAt
@@ -155,6 +159,8 @@ export class EventService {
     return results.map((summary) => ({
       id: summary.id,
       title: summary.title,
+      category: summary.category ?? 'Community',
+      description: summary.description ?? 'Join your community for a memorable local event.',
       city: summary.city,
       venue: summary.venue,
       startsAt: summary.date,

@@ -24,13 +24,33 @@
         <span class="header-note">Good things happen together</span>
       </div>
     </header>
+
     <main id="main-content" class="shell page-main auth-main">
       <section class="auth-panel" aria-labelledby="page-title">
         <p class="eyebrow">Make an account</p>
         <h1 id="page-title">Join Gather</h1>
-        <p class="intro-copy">Attendee accounts are ready to book tickets. Organizer access requires a server-issued invitation.</p>
+        <p class="intro-copy">Choose the account that matches how you will use Gather. Organizer and staff registration require an invitation code.</p>
         <p id="page-status" class="feedback" role="status" aria-live="polite" hidden></p>
+
         <form id="signup-form" class="auth-form">
+          <fieldset class="role-choice-fieldset">
+            <legend>Create account as</legend>
+            <div class="role-choice-grid">
+              <label class="role-choice">
+                <input type="radio" name="role" value="attendee" checked required>
+                <span><strong>Attendee</strong><small>Discover and book events</small></span>
+              </label>
+              <label class="role-choice">
+                <input type="radio" name="role" value="organizer" required>
+                <span><strong>Organizer</strong><small>Publish and manage events</small></span>
+              </label>
+              <label class="role-choice">
+                <input type="radio" name="role" value="staff" required>
+                <span><strong>Staff</strong><small>Check in ticket holders</small></span>
+              </label>
+            </div>
+          </fieldset>
+
           <div class="field">
             <label for="email">Email</label>
             <input id="email" name="email" type="email" autocomplete="email" required>
@@ -39,19 +59,38 @@
             <label for="password">Password (at least 8 characters)</label>
             <input id="password" name="password" type="password" autocomplete="new-password" minlength="8" required>
           </div>
-          <label class="checkbox-field organizer-invitation-toggle">
-            <input name="organizerAccess" type="checkbox">
-            <span>I have an organizer invitation</span>
-          </label>
+
           <div id="organizer-invitation-field" class="field" hidden>
             <label for="organizer-invite">Organizer invitation code</label>
             <input id="organizer-invite" name="organizerInviteCode" type="password" autocomplete="off">
+            <p class="field-hint">Ask the Gather administrator for an organizer invitation.</p>
           </div>
+          <div id="staff-invitation-field" class="field" hidden>
+            <label for="staff-invite">Staff invitation code</label>
+            <input id="staff-invite" name="staffInviteCode" type="password" autocomplete="off">
+            <p class="field-hint">Ask the event organizer or Gather administrator for a staff invitation.</p>
+          </div>
+
           <button class="button button-primary" type="submit">Create account</button>
         </form>
+
+        <section id="account-id-result" class="account-id-panel" aria-labelledby="account-id-heading" hidden>
+          <p class="eyebrow">Keep this information safe</p>
+          <h2 id="account-id-heading">Your account ID</h2>
+          <p id="account-id-role" class="intro-copy"></p>
+          <code id="account-id-value" class="account-id-value"></code>
+          <p class="field-hint">You will need this ID when an organizer assigns staff to an event. Save it somewhere you can find later.</p>
+          <div class="account-id-actions">
+            <button id="copy-account-id" class="button button-secondary" type="button">Copy ID</button>
+            <button id="save-account-id" class="button button-secondary" type="button">Save ID</button>
+            <button id="continue-to-dashboard" class="button button-primary" type="button">Continue to dashboard</button>
+          </div>
+        </section>
+
         <p class="auth-switch">Already registered? <a href="/login.html">Log in</a>.</p>
       </section>
     </main>
+
     <footer class="site-footer">
       <div class="shell footer-inner">
         <a class="brand brand-small" href="/index.html"><span class="brand-mark" aria-hidden="true">g.</span><span>gather<span class="brand-period">.</span></span></a>

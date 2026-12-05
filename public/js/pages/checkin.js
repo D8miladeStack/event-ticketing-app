@@ -9,39 +9,39 @@ const dateFormatter = new Intl.DateTimeFormat('en-NG', {
 });
 
 const CAMERA_ERROR_MESSAGES = Object.freeze({
-  NotAllowedError: 'Camera permission was denied. You can use manual entry.',
-  PermissionDeniedError: 'Camera permission was denied. You can use manual entry.',
-  NotFoundError: 'No camera was found. You can use manual entry.',
-  NotReadableError: 'The camera is already in use or could not be opened. You can use manual entry.',
-  OverconstrainedError: 'The requested camera is unavailable. You can use manual entry.'
+  NotAllowedError: 'Camera permission was denied. Allow camera access in your browser settings, then try again.',
+  PermissionDeniedError: 'Camera permission was denied. Allow camera access in your browser settings, then try again.',
+  NotFoundError: 'No camera was found on this device. You can use manual entry.',
+  NotReadableError: 'The camera is already in use or could not be opened. Close other camera apps and try again.',
+  OverconstrainedError: 'The requested camera is unavailable. Try another camera or use manual entry.'
 });
 
+/**
+ * Browser-compatible camera scanner. qr-scanner uses BarcodeDetector where
+ * available and its bundled worker decoder where it is not. The decoder is
+ * loaded only after staff chooses Start Camera Scanner, so manual check-in
+ * remains available even if the optional scanner assets have not been set up.
+ */
 export class NativeQrScanner {
-  #stream = null;
-  #frame = null;
+  #scanner = null;
   #running = false;
-  #detector = null;
-  #lastToken = '';
-  #lastDecodedAt = 0;
-  #lastError = '';
-  #lastErrorAt = 0;
-  #scanInProgress = false;
   #generation = 0;
 
   constructor({
     video,
     mediaDevices = globalThis.navigator?.mediaDevices,
-    detectorFactory = globalThis.BarcodeDetector,
     environment = globalThis,
+    scannerLoader = () => import('../vendor/qr-scanner.min.js'),
     onDecode,
     onError = () => {}
   }) {
     if (!video) throw new TypeError('A scanner video element is required.');
     if (typeof onDecode !== 'function') throw new TypeError('A decode callback is required.');
+    if (typeof scannerLoader !== 'function') throw new TypeError('A QR scanner loader is required.');
     this.video = video;
     this.mediaDevices = mediaDevices;
-    this.detectorFactory = detectorFactory;
     this.environment = environment;
+    this.scannerLoader = scannerLoader;
     this.onDecode = onDecode;
     this.onError = onError;
   }
@@ -53,119 +53,95 @@ export class NativeQrScanner {
   get isSupported() {
     return Boolean(
       this.mediaDevices?.getUserMedia &&
-      typeof this.detectorFactory === 'function' &&
       typeof this.environment.requestAnimationFrame === 'function' &&
-      (this.environment.isSecureContext !== false)
+      this.environment.isSecureContext !== false
     );
   }
 
   async start() {
     if (this.#running) return true;
     if (!this.isSupported) {
-      this.onError('Camera QR scanning is unavailable in this browser or page context. Use manual ticket-code entry.');
+      this.onError(
+        'Camera access is unavailable. Open Gather on localhost or HTTPS, allow camera permission, or use manual ticket-code entry.'
+      );
       return false;
     }
 
+    const generation = ++this.#generation;
     try {
-      if (typeof this.detectorFactory.getSupportedFormats === 'function') {
-        const formats = await this.detectorFactory.getSupportedFormats();
-        if (!formats.includes('qr_code')) {
-          throw new Error('This browser cannot detect QR codes. Use manual ticket-code entry.');
-        }
+      const scannerModule = await this.scannerLoader();
+      // Stop/destroy may be called while the optional decoder module is loading.
+      // Do not create a camera scanner after that request has been cancelled.
+      if (generation !== this.#generation) return false;
+
+      const QrScanner = scannerModule?.default ?? scannerModule?.QrScanner;
+      if (typeof QrScanner !== 'function') {
+        throw new Error('The QR scanner module did not load correctly.');
       }
 
-      this.#detector = new this.detectorFactory({ formats: ['qr_code'] });
-      this.#stream = await this.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' } },
-        audio: false
-      });
-      this.video.srcObject = this.#stream;
-      await this.video.play?.();
+      this.#scanner = new QrScanner(
+        this.video,
+        (result) => {
+          if (generation !== this.#generation) return;
+          const rawValue = typeof result === 'string'
+            ? result
+            : typeof result?.data === 'string'
+              ? result.data
+              : '';
+          try {
+            const token = validateTicketQrToken(rawValue.trim());
+            this.stop();
+            this.onDecode(token);
+          } catch {
+            this.onError('QR code detected, but it is not a valid Gather signed admission ticket. Keep the camera pointed at a valid ticket QR code.');
+          }
+        },
+        {
+          preferredCamera: 'environment',
+          maxScansPerSecond: 12,
+          returnDetailedScanResult: true,
+          onDecodeError: () => {}
+        }
+      );
+
+      const activeScanner = this.#scanner;
+      await activeScanner.start();
+      if (generation !== this.#generation || activeScanner !== this.#scanner) {
+        // A stop/destroy can happen while the scanner's camera startup is pending.
+        // Explicitly stop the stale instance before allowing this start to finish.
+        activeScanner.stop();
+        if (this.#scanner === activeScanner) this.#scanner = null;
+        return false;
+      }
       this.#running = true;
-      this.#generation += 1;
-      this.#scheduleFrame(this.#generation);
       return true;
     } catch (error) {
+      // A rejected startup after cancellation belongs to the cancelled request;
+      // it must not stop a newer scanner or surface a stale camera error.
+      if (generation !== this.#generation) return false;
       this.stop();
       const message = CAMERA_ERROR_MESSAGES[error?.name] ||
-        error?.message ||
-        'Camera initialization failed. Use manual ticket-code entry.';
-      this.onError(message);
+        (typeof error === 'string' ? error : error?.message) ||
+        'Camera initialization failed. Check browser camera permission or use manual ticket-code entry.';
+      const actionableMessage = /qr-scanner\.min\.js|failed to fetch dynamically imported module|cannot find module/i.test(String(error?.message || error))
+        ? 'The QR scanner files are not installed yet. Run .\\scripts\\install-qr-scanner.ps1 from the Gather project folder, then reload this page.'
+        : message;
+      this.onError(actionableMessage);
       return false;
     }
   }
 
   stop() {
-    this.#running = false;
     this.#generation += 1;
-    this.#scanInProgress = false;
-    if (this.#frame !== null) {
-      this.environment.cancelAnimationFrame?.(this.#frame);
-      this.#frame = null;
-    }
-    for (const track of this.#stream?.getTracks?.() ?? []) {
-      track.stop();
-    }
-    this.#stream = null;
-    this.#detector = null;
-    if ('srcObject' in this.video) this.video.srcObject = null;
+    this.#running = false;
+    this.#scanner?.stop();
   }
 
   destroy() {
-    this.stop();
-  }
-
-  #scheduleFrame(generation) {
-    if (!this.#running || generation !== this.#generation || this.#frame !== null) return;
-    this.#frame = this.environment.requestAnimationFrame(() => {
-      this.#frame = null;
-      void this.#scanFrame(generation);
-    });
-  }
-
-  #reportError(message) {
-    const now = Date.now();
-    if (message === this.#lastError && now - this.#lastErrorAt < 2000) return;
-    this.#lastError = message;
-    this.#lastErrorAt = now;
-    this.onError(message);
-  }
-
-  async #scanFrame(generation) {
-    if (!this.#running || generation !== this.#generation || this.#scanInProgress) return;
-    this.#scanInProgress = true;
-    try {
-      if (this.video.readyState >= 2 && this.#detector) {
-        const detections = await this.#detector.detect(this.video);
-        if (!this.#running || generation !== this.#generation) return;
-        for (const detection of detections) {
-          const rawValue = typeof detection?.rawValue === 'string'
-            ? detection.rawValue.trim()
-            : '';
-          try {
-            const token = validateTicketQrToken(rawValue);
-            const now = Date.now();
-            if (token === this.#lastToken && now - this.#lastDecodedAt < 1500) continue;
-            this.#lastToken = token;
-            this.#lastDecodedAt = now;
-            this.stop();
-            this.onDecode(token);
-            return;
-          } catch {
-            this.#reportError('Invalid QR data. Expected a signed ticket code.');
-          }
-        }
-      }
-    } catch (error) {
-      if (this.#running) {
-        this.#reportError(error?.message || 'The QR code could not be read.');
-      }
-    } finally {
-      if (generation === this.#generation) {
-        this.#scanInProgress = false;
-        if (this.#running) this.#scheduleFrame(generation);
-      }
-    }
+    this.#generation += 1;
+    this.#running = false;
+    this.#scanner?.destroy();
+    this.#scanner = null;
   }
 }
 
@@ -204,8 +180,11 @@ export async function initializeCheckinPage(root = document, dependencies = {}) 
   let scanner = null;
   let requestPending = false;
   let destroyed = false;
+  let scannerStartGeneration = 0;
 
   function hideCameraControls(message) {
+    // Invalidates any start handler still waiting for decoder/camera startup.
+    scannerStartGeneration += 1;
     scanner?.stop();
     scannerPreview.hidden = true;
     startScanner.hidden = false;
@@ -324,17 +303,27 @@ export async function initializeCheckinPage(root = document, dependencies = {}) 
     }
 
     startScanner.disabled = true;
+    const startGeneration = ++scannerStartGeneration;
+    // Reveal the preview before requesting permission so the video is not
+    // initialized inside a hidden container (notably important on Safari).
+    scannerPreview.hidden = false;
+    startScanner.hidden = true;
+    stopScanner.hidden = false;
     scannerStatus.textContent = 'Requesting camera access…';
     try {
       const started = await scanner.start();
+      if (destroyed || startGeneration !== scannerStartGeneration) return;
       if (started) {
-        scannerPreview.hidden = false;
-        startScanner.hidden = true;
-        stopScanner.hidden = false;
-        scannerStatus.textContent = 'Camera active. Point it at the ticket QR code.';
+        scannerStatus.textContent = 'Camera active. Point it at the attendee ticket QR code.';
+      } else {
+        scannerPreview.hidden = true;
+        startScanner.hidden = false;
+        stopScanner.hidden = true;
       }
     } finally {
-      startScanner.disabled = false;
+      if (!destroyed && startGeneration === scannerStartGeneration) {
+        startScanner.disabled = false;
+      }
     }
   });
 
@@ -344,6 +333,7 @@ export async function initializeCheckinPage(root = document, dependencies = {}) 
 
   const cleanup = () => {
     destroyed = true;
+    scannerStartGeneration += 1;
     scanner?.destroy();
   };
   if (typeof window !== 'undefined') {

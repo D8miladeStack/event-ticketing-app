@@ -1,60 +1,165 @@
+
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#f5f4ef">
-    <meta name="description" content="Find local events and book tickets with Gather.">
-    <title>Discover events | Gather</title>
-    <link rel="stylesheet" href="/css/styles.css">
-    <script type="module" src="/js/pages/home.js"></script>
-  </head>
-  <body>
-    <a class="skip-link" href="#main-content">Skip to events</a>
-    <header class="site-header">
-      <div class="shell header-inner">
-        <a class="brand" href="/index.html" aria-label="Gather home">
-          <span class="brand-mark" aria-hidden="true">g.</span>
-          <span>gather<span class="brand-period">.</span></span>
-        </a>
-        <nav id="site-nav" class="site-nav" aria-label="Main navigation">
-          <a href="/index.html" aria-current="page">Discover</a>
-        </nav>
-        <span class="header-note">Good things happen together</span>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f7fc">
+  <meta name="description" content="Discover exciting events and book your tickets with Gather.">
+  <title>Discover events | Gather</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+  <link rel="stylesheet" href="/css/styles.css">
+  <script type="module" src="/js/pages/home.js"></script>
+</head>
+
+<body>
+  <a class="skip-link" href="#main-content">Skip to events</a>
+
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="/index.html" aria-label="Gather home">
+        <span class="brand-mark" aria-hidden="true">g.</span>
+        <span>gather<span class="brand-period">.</span></span>
+      </a>
+
+      <nav id="site-nav" class="site-nav" aria-label="Main navigation">
+        <a href="/index.html" aria-current="page">Discover</a>
+      </nav>
+
+      <span class="header-note">Find your people. Find your moment.</span>
+    </div>
+  </header>
+
+  <main id="main-content">
+    <section class="hero-section">
+      <div class="shell hero-inner">
+        <div class="hero-copy">
+          <span class="hero-pill">
+            <span class="hero-pill-dot"></span>
+            YOUR NEXT EXPERIENCE STARTS HERE
+          </span>
+
+          <h1>
+            Life happens<br>
+            <span class="gradient-text">when we gather.</span>
+          </h1>
+
+          <p class="hero-description">
+            Discover unforgettable experiences, meet amazing people
+            and find events worth looking forward to.
+          </p>
+
+          <div class="hero-actions">
+            <a class="button button-primary hero-button" href="#discover">
+              Explore events <span aria-hidden="true">↗</span>
+            </a>
+            <span class="hero-caption">Discover something worth showing up for.</span>
+          </div>
+
+          <div class="hero-highlights">
+            <div>
+              <span class="highlight-icon highlight-purple">✦</span>
+              <span>Discover experiences</span>
+            </div>
+            <div>
+              <span class="highlight-icon highlight-orange">◈</span>
+              <span>Book with confidence</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="hero-visual" aria-hidden="true">
+          <div class="hero-orbit orbit-one"></div>
+          <div class="hero-orbit orbit-two"></div>
+
+          <div class="hero-floating-card floating-card-top">
+            <span class="floating-icon">✦</span>
+            <span>
+              <strong>Good vibes</strong>
+              <small>Better memories</small>
+            </span>
+          </div>
+
+          <div class="hero-art">
+            <div class="hero-art-circle circle-one"></div>
+            <div class="hero-art-circle circle-two"></div>
+            <div class="hero-art-circle circle-three"></div>
+            <span class="hero-art-star star-one">✳</span>
+            <span class="hero-art-star star-two">✦</span>
+            <span class="hero-art-star star-three">✳</span>
+            <div class="hero-art-message">
+              <span>MAKE IT</span>
+              <strong>MEMORABLE.</strong>
+            </div>
+          </div>
+
+          <div class="hero-floating-card floating-card-bottom">
+            <span class="floating-icon floating-orange">↗</span>
+            <span>
+              <strong>Your next plan</strong>
+              <small>Is waiting for you</small>
+            </span>
+          </div>
+        </div>
       </div>
-    </header>
 
-    <main id="main-content" class="shell page-main">
-      <section class="intro" aria-labelledby="page-title">
-        <p class="eyebrow">Find your next moment</p>
-        <h1 id="page-title">Make room for <em>something good.</em></h1>
-        <p class="intro-copy">A hand-picked calendar of music, ideas and local gatherings.</p>
-      </section>
+      <div class="hero-decoration decoration-one"></div>
+      <div class="hero-decoration decoration-two"></div>
+    </section>
 
-      <section class="discovery" aria-labelledby="discovery-title">
-        <h2 id="discovery-title" class="section-title">Discover events</h2>
+    <section id="discover" class="discovery-section">
+      <div class="shell">
+        <div class="section-heading discovery-heading">
+          <div>
+            <p class="eyebrow">THE GOOD STUFF</p>
+            <h2 class="section-title">Find your next <span class="gradient-text">experience.</span></h2>
+            <p class="section-description">
+              From exciting gatherings to inspiring moments, there's something for everyone.
+            </p>
+          </div>
+
+          <span class="discovery-decoration" aria-hidden="true">✳</span>
+        </div>
+
         <form id="event-filters" class="filter-panel" novalidate>
+          <div class="filter-panel-heading">
+            <div>
+              <span class="filter-icon">⌕</span>
+              <strong>Find an event</strong>
+            </div>
+            <span class="filter-caption">Make your search more personal</span>
+          </div>
+
           <div class="filter-grid">
             <div class="field field-search">
               <label for="search-query">Search events</label>
-              <input id="search-query" name="q" type="search" placeholder="Try a title or venue">
+              <input id="search-query" name="q" type="search" placeholder="Event, category or venue">
             </div>
+
             <div class="field">
               <label for="city-filter">City</label>
               <input id="city-filter" name="city" type="text" placeholder="Any city">
             </div>
+
             <div class="field">
               <label for="maximum-price">Maximum price (kobo)</label>
               <input id="maximum-price" name="maxPriceCents" type="number" min="0" step="1" inputmode="numeric" placeholder="No limit">
             </div>
+
             <div class="field">
               <label for="from-date">From</label>
               <input id="from-date" name="from" type="date">
             </div>
+
             <div class="field">
               <label for="to-date">To</label>
               <input id="to-date" name="to" type="date">
             </div>
+
             <div class="field">
               <label for="sort-order">Sort by</label>
               <select id="sort-order" name="sort">
@@ -64,37 +169,49 @@
               </select>
             </div>
           </div>
+
           <div class="filter-actions">
             <label class="checkbox-field" for="only-available">
               <input id="only-available" name="onlyAvailable" type="checkbox">
               <span>Only show events with seats</span>
             </label>
+
             <div class="filter-buttons">
-              <button class="button button-secondary" type="reset">Clear</button>
-              <button class="button button-primary" type="submit">Apply filters</button>
+              <button class="button button-secondary" type="reset">Clear filters</button>
+              <button class="button button-primary" type="submit">Find events <span aria-hidden="true">→</span></button>
             </div>
           </div>
         </form>
 
         <p id="event-status" class="feedback" role="status" aria-live="polite" hidden></p>
+
         <div class="results-heading">
+          <div>
+            <p class="eyebrow">EXPLORE WHAT'S HAPPENING</p>
+            <h2 class="results-title">Upcoming events</h2>
+          </div>
           <p id="result-count" class="result-count" aria-live="polite"></p>
         </div>
-        <div id="event-list" class="event-grid" aria-busy="true">
-          <p class="loading-message">Gathering events…</p>
-        </div>
-      </section>
-    </main>
 
-    <footer class="site-footer">
-      <div class="shell footer-inner">
-        <a class="brand brand-small" href="/index.html">
-          <span class="brand-mark" aria-hidden="true">g.</span>
-          <span>gather<span class="brand-period">.</span></span>
-        </a>
-        <p>Local moments, thoughtfully gathered.</p>
+        <div id="event-list" class="event-grid" aria-busy="true">
+          <p class="loading-message">Finding exciting events for you…</p>
+        </div>
       </div>
-    </footer>
-    <script type="module" src="/js/navigation.js"></script>
-  </body>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="shell footer-inner">
+      <a class="brand brand-small" href="/index.html">
+        <span class="brand-mark" aria-hidden="true">g.</span>
+        <span>gather<span class="brand-period">.</span></span>
+      </a>
+
+      <p>Bringing people together, one experience at a time.</p>
+      <span class="footer-copyright">© Gather</span>
+    </div>
+  </footer>
+
+  <script type="module" src="/js/navigation.js"></script>
+</body>
 </html>

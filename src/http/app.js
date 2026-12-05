@@ -215,7 +215,8 @@ export function createApp({
       checkinService,
       waitlistService,
       seatService,
-      secureCookies
+      secureCookies,
+      rateLimiter
     });
   }
 
@@ -223,11 +224,11 @@ export function createApp({
     applySecurityHeaders(response);
     try {
       const url = new URL(request.url, 'http://localhost');
-      const rateLimitScope = request.method === 'POST' && url.pathname === '/api/auth/login'
-        ? 'login'
-        : request.method === 'POST' && url.pathname === '/api/checkin'
-          ? 'checkin'
-          : null;
+      // Check-in is IP-throttled here. Login attempts are rate-limited after
+      // parsing the body and only remain counted when credentials are wrong.
+      const rateLimitScope = request.method === 'POST' && url.pathname === '/api/checkin'
+        ? 'checkin'
+        : null;
       if (rateLimitScope) {
         const result = rateLimiter.consume(
           rateLimitScope,

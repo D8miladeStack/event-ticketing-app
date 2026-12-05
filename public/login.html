@@ -24,13 +24,33 @@
         <span class="header-note">Good things happen together</span>
       </div>
     </header>
+
     <main id="main-content" class="shell page-main auth-main">
       <section class="auth-panel" aria-labelledby="page-title">
         <p class="eyebrow">Welcome back</p>
         <h1 id="page-title">Log in to Gather</h1>
-        <p class="intro-copy">Use your account to manage tickets and events.</p>
+        <p class="intro-copy">Choose the account type you are signing in with.</p>
         <p id="page-status" class="feedback" role="status" aria-live="polite" hidden></p>
+
         <form id="login-form" class="auth-form">
+          <fieldset class="role-choice-fieldset">
+            <legend>Continue as</legend>
+            <div class="role-choice-grid">
+              <label class="role-choice">
+                <input type="radio" name="role" value="attendee" checked required>
+                <span><strong>Attendee</strong><small>Book and manage tickets</small></span>
+              </label>
+              <label class="role-choice">
+                <input type="radio" name="role" value="organizer" required>
+                <span><strong>Organizer</strong><small>Create and manage events</small></span>
+              </label>
+              <label class="role-choice">
+                <input type="radio" name="role" value="staff" required>
+                <span><strong>Staff</strong><small>Check in event guests</small></span>
+              </label>
+            </div>
+          </fieldset>
+
           <div class="field">
             <label for="email">Email</label>
             <input id="email" name="email" type="email" autocomplete="email" required>
@@ -44,6 +64,7 @@
         <p class="auth-switch">New to Gather? <a href="/signup.html">Create an account</a>.</p>
       </section>
     </main>
+
     <footer class="site-footer">
       <div class="shell footer-inner">
         <a class="brand brand-small" href="/index.html"><span class="brand-mark" aria-hidden="true">g.</span><span>gather<span class="brand-period">.</span></span></a>

@@ -1,0 +1,50 @@
+GATHER — LOGIN RATE LIMITING AND STAFF QR SCANNER
+
+SCOPE
+These corrections cover two existing areas:
+1. Login throttling: only failed credential checks remain counted. Successful login reservations are released and the account/IP failed-password counter is reset. Account/IP and IP-wide failure limits remain in place.
+2. Staff QR scanning: replaces the BarcodeDetector-only scanner with qr-scanner 1.4.2, which uses the native detector when available and its bundled worker decoder as a fallback.
+
+FILES TO EXTRACT OVER THE PROJECT ROOT
+- src/lib/rateLimit.js
+- src/http/app.js
+- src/http/apiRoutes.js
+- src/http/securityHeaders.js
+- public/js/pages/checkin.js
+- test/build9.test.js
+- scripts/install-qr-scanner.ps1
+
+AFTER EXTRACTION
+1. Stop the running Gather server with Ctrl+C in its server terminal.
+2. Confirm these files exist in public\js\vendor:
+   - qr-scanner.min.js
+   - qr-scanner-worker.min.js
+   - qr-scanner-LICENSE.txt
+   If any are missing, run:
+   powershell -ExecutionPolicy Bypass -File .\scripts\install-qr-scanner.ps1
+3. Install project dependencies if needed:
+   npm.cmd ci
+4. Run the full test suite:
+   npm.cmd test
+5. Start Gather:
+   npm.cmd start
+6. Open http://localhost:3000/checkin.html using a staff account, select an assigned event, then choose Start camera scanner and allow camera access.
+
+CAMERA REQUIREMENTS
+- Use http://localhost:3000 or an HTTPS deployment. Browsers restrict getUserMedia on ordinary insecure LAN HTTP origins.
+- Allow camera access in the browser's site settings.
+- Close other apps that may be holding the camera.
+- The scanner dependency is served locally from public/js/vendor after the setup script runs. No third-party CDN is loaded by the Gather page.
+
+SECURITY
+- Login rate limiting is enforced in the login route after JSON parsing. The limiter reserves each in-flight attempt, releases it for success or non-credential errors, and retains it only for INVALID_CREDENTIALS.
+- Account/IP failure limit defaults to 5 failures per 15 minutes. The aggregate IP limit defaults to 30 failures per 15 minutes. Existing check-in IP limit remains 30 requests per minute.
+- The QR scanner only decodes ticket content. The existing validateTicketQrToken function and server-side check-in service still verify the signed ticket, assigned event, payment/admission state and duplicate check-in status.
+- Content Security Policy now explicitly permits blob workers (`worker-src 'self' blob:`) because the QR fallback decodes frames in a worker.
+
+DEPENDENCY
+- qr-scanner 1.4.2, MIT licensed by Nimiq/danimoh.
+- Its license is copied to public/js/vendor/qr-scanner-LICENSE.txt by the install script.
+
+IMPORTANT
+The archive includes the minified JS, worker, and license in public/js/vendor. The setup script is provided only as a recovery step if those files are missing.

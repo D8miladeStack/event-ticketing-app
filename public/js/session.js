@@ -45,8 +45,8 @@ export async function initializeSession() {
   }
 }
 
-export async function signIn(email, password) {
-  const result = await loginRequest({ email, password });
+export async function signIn(email, password, role) {
+  const result = await loginRequest({ email, password, role });
   setAccessToken(result.token);
   return setSession(result.user, 'authenticated');
 }

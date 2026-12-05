@@ -27,11 +27,22 @@
         <h1 class="page-title">Organizer dashboard</h1>
         <p class="intro-copy">Create events, shape ticket tiers, and decide when your events are public.</p>
       </section>
+      <section id="organizer-id-panel" class="account-id-panel organizer-id-panel" aria-labelledby="organizer-id-heading" hidden>
+        <div>
+          <p class="eyebrow">Your organizer profile</p>
+          <h2 id="organizer-id-heading">Organizer ID</h2>
+          <p class="field-hint">Share this ID only when it is needed to identify your organizer account.</p>
+        </div>
+        <code id="organizer-id-value" class="account-id-value"></code>
+        <button id="copy-organizer-id" class="button button-secondary" type="button">Copy Organizer ID</button>
+      </section>
       <p id="page-status" class="feedback" role="status" aria-live="polite" hidden></p>
       <section id="create-event-section" class="dashboard-create" aria-labelledby="create-event-heading" hidden>
         <h2 id="create-event-heading" class="section-title">Create an event</h2>
         <form id="event-form" class="dashboard-form">
           <div class="field"><label for="event-title">Title</label><input id="event-title" name="title" required></div>
+          <div class="field"><label for="event-category">Category</label><input id="event-category" name="category" maxlength="60" placeholder="Music, Technology, Food &amp; Drink"></div>
+          <div class="field"><label for="event-description">Description</label><textarea id="event-description" name="description" rows="3" maxlength="500" placeholder="Tell attendees what makes this event worth attending."></textarea></div>
           <div class="field"><label for="event-city">City</label><input id="event-city" name="city" required></div>
           <div class="field"><label for="event-venue">Venue</label><input id="event-venue" name="venue" required></div>
           <div class="field"><label for="event-date">Date and time</label><input id="event-date" name="startsAt" type="datetime-local" required></div>

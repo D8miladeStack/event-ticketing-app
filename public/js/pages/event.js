@@ -41,7 +41,7 @@ function eventHeader(event) {
       el('span', { className: 'artwork-symbol', 'aria-hidden': 'true' }, '✳')
     ]),
     el('div', { className: 'event-hero-copy' }, [
-      el('p', { className: 'eyebrow' }, 'An upcoming gathering'),
+      el('p', { className: 'eyebrow' }, event.category || 'An upcoming gathering'),
       el('h1', { id: 'event-title' }, event.title),
       el('p', { className: 'event-description' }, event.description || 'Join your community for a memorable local event.'),
       el('dl', { className: 'event-details' }, [

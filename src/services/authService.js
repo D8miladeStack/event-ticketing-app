@@ -124,6 +124,9 @@ export class AuthService {
     if (!isValidPassword(input.password)) {
       throw validationError('Password must be at least 8 characters.');
     }
+    if (input.role !== undefined && !['attendee', 'organizer', 'staff'].includes(input.role)) {
+      throw validationError('A valid account role is required.');
+    }
 
     const credentials = await this.repository.getUserCredentialsByEmail(email);
     const dummyHash = await this.#getDummyPasswordHash();
@@ -139,7 +142,7 @@ export class AuthService {
     }
 
     const user = await this.repository.getUserById(credentials.id);
-    if (!user) {
+    if (!user || (input.role !== undefined && user.role !== input.role)) {
       throw invalidCredentials();
     }
     return { token: this.tokenService.sign(user), user };

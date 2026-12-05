@@ -423,34 +423,43 @@ test('simultaneous scans admit exactly once and SQLite conditional updates seria
   }
 });
 
-test('login and check-in limits count malformed requests by socket IP and leave other routes available', async (t) => {
+test('login throttling counts failed credentials, while check-in throttling still counts requests by IP', async (t) => {
   let now = 1000;
   const rateLimiter = new RateLimiter({
     clock: () => now,
     limits: {
-      login: { maxRequests: 1, windowMs: 60_000 },
+      login: { maxRequests: 1, maxFailuresPerIp: 10, windowMs: 60_000 },
       checkin: { maxRequests: 1, windowMs: 60_000 }
     }
   });
   const context = await createApi(t, { rateLimiter });
 
-  const malformedLogin = await request(context.baseUrl, '/api/auth/login', {
+  // Malformed payloads are rejected before a credential check and must not
+  // consume the failed-password allowance.
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const malformedLogin = await request(context.baseUrl, '/api/auth/login', {
+      method: 'POST',
+      rawBody: '{',
+      headers: { 'Content-Type': 'application/json' }
+    });
+    assert.equal(malformedLogin.status, 400);
+    assert.equal((await malformedLogin.json()).error.code, 'INVALID_JSON');
+  }
+
+  const failedLogin = await request(context.baseUrl, '/api/auth/login', {
     method: 'POST',
-    rawBody: '{',
-    headers: { 'Content-Type': 'application/json' }
+    body: { email: 'missing@example.test', password: 'a valid but incorrect password' }
   });
-  assert.equal(malformedLogin.status, 400);
-  assert.equal((await malformedLogin.json()).error.code, 'INVALID_JSON');
+  assert.equal(failedLogin.status, 401);
+  assert.equal((await failedLogin.json()).error.code, 'INVALID_CREDENTIALS');
+
   const limitedLogin = await request(context.baseUrl, '/api/auth/login', {
     method: 'POST',
-    rawBody: '{',
-    headers: {
-      'Content-Type': 'application/json',
-      'X-Forwarded-For': '203.0.113.99'
-    }
+    body: { email: 'missing@example.test', password: 'a valid but incorrect password' }
   });
   assert.equal(limitedLogin.status, 429);
   assert.equal(limitedLogin.headers.get('retry-after'), '60');
+  assert.match((await limitedLogin.json()).error.message, /unsuccessful sign-in attempts/i);
 
   const malformedCheckin = await request(context.baseUrl, '/api/checkin', {
     method: 'POST',
@@ -486,6 +495,7 @@ test('security headers are applied to static, API, and error responses', async (
   for (const path of ['/checkin.html', '/health', '/api/missing']) {
     const response = await fetch(`${baseUrl}${path}`);
     assert.match(response.headers.get('content-security-policy'), /script-src 'self'/);
+    assert.match(response.headers.get('content-security-policy'), /worker-src 'self' blob:/);
     assert.doesNotMatch(response.headers.get('content-security-policy'), /unsafe-inline/);
     assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
     assert.equal(response.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
@@ -531,115 +541,125 @@ test('QR encoder validates inputs, selects versions, supports UTF-8 and round-tr
   assert.deepEqual(first.matrix, second.matrix);
 });
 
-test('native QR scanner handles support, permission denial, missing cameras, repeated scans and shutdown', async () => {
-  const track = { stopped: false, stop() { this.stopped = true; } };
-  const stream = { getTracks: () => [track] };
-  const video = {
-    readyState: 2,
-    srcObject: null,
-    play: async () => {}
-  };
+test('browser-compatible QR scanner uses its fallback decoder and handles camera errors and shutdown', async () => {
+  const video = { srcObject: null };
   const detected = [];
-  let errors = [];
-  let rafCallback = null;
-  class Detector {
-    constructor() {}
-    async detect() {
-      return [{ rawValue: 'eyJib29raW5nUmVmZXJlbmNlIjoiVEtULUFCMjNDREVGIiwiaXNzdWVkYXQiOjE3OTY0MDAwMDB9.aBCdEfGh' }];
+  const errors = [];
+  let fakeScanner;
+
+  class FakeQrScanner {
+    constructor(targetVideo, onDecode, options) {
+      this.video = targetVideo;
+      this.onDecode = onDecode;
+      this.options = options;
+      this.started = false;
+      this.stopped = false;
+      this.destroyed = false;
+      fakeScanner = this;
     }
+    async start() { this.started = true; }
+    stop() { this.stopped = true; }
+    destroy() { this.destroyed = true; this.stopped = true; }
   }
+
   const environment = {
     isSecureContext: true,
-    requestAnimationFrame: (callback) => {
-      rafCallback = callback;
-      return 1;
-    },
-    cancelAnimationFrame: () => {}
+    requestAnimationFrame: () => 1
   };
   const scanner = new NativeQrScanner({
     video,
-    mediaDevices: { getUserMedia: async () => stream },
-    detectorFactory: Detector,
+    mediaDevices: { getUserMedia: async () => ({}) },
     environment,
+    scannerLoader: async () => ({ default: FakeQrScanner }),
     onDecode: (token) => detected.push(token),
     onError: (message) => errors.push(message)
   });
+
   assert.equal(scanner.isSupported, true);
   assert.equal(await scanner.start(), true);
   assert.equal(scanner.isRunning, true);
-  await rafCallback();
-  assert.equal(detected.length, 1);
-  assert.deepEqual(errors, []);
-  scanner.stop();
-  assert.equal(scanner.isRunning, false);
-  assert.equal(track.stopped, true);
-  assert.equal(video.srcObject, null);
+  assert.equal(fakeScanner.video, video);
+  assert.equal(fakeScanner.options.preferredCamera, 'environment');
+  assert.equal(fakeScanner.options.returnDetailedScanResult, true);
 
-  errors = [];
+  fakeScanner.onDecode({
+    data: 'eyJib29raW5nUmVmZXJlbmNlIjoiVEtULUFCMjNDREVGIiwiaXNzdWVkYXQiOjE3OTY0MDAwMDB9.aBCdEfGh'
+  });
+  assert.equal(detected.length, 1);
+  assert.equal(scanner.isRunning, false);
+  assert.equal(fakeScanner.stopped, true);
+  assert.deepEqual(errors, []);
+  scanner.destroy();
+  assert.equal(fakeScanner.destroyed, true);
+
+  const deniedErrors = [];
+  class DeniedScanner extends FakeQrScanner {
+    async start() {
+      const error = new Error('denied');
+      error.name = 'NotAllowedError';
+      throw error;
+    }
+  }
   const denied = new NativeQrScanner({
     video,
-    mediaDevices: {
-      getUserMedia: async () => {
-        const error = new Error('denied');
-        error.name = 'NotAllowedError';
-        throw error;
-      }
-    },
-    detectorFactory: Detector,
+    mediaDevices: { getUserMedia: async () => ({}) },
     environment,
+    scannerLoader: async () => ({ default: DeniedScanner }),
     onDecode: () => {},
-    onError: (message) => errors.push(message)
+    onError: (message) => deniedErrors.push(message)
   });
   assert.equal(await denied.start(), false);
-  assert.match(errors[0], /permission was denied/i);
+  assert.match(deniedErrors[0], /permission was denied/i);
 
-  errors = [];
-  const missing = new NativeQrScanner({
-    video,
-    mediaDevices: {
-      getUserMedia: async () => {
-        const error = new Error('missing');
-        error.name = 'NotFoundError';
-        throw error;
-      }
-    },
-    detectorFactory: Detector,
-    environment,
-    onDecode: () => {},
-    onError: (message) => errors.push(message)
-  });
-  assert.equal(await missing.start(), false);
-  assert.match(errors[0], /No camera was found/i);
-
+  const unsupportedErrors = [];
   const unsupported = new NativeQrScanner({
     video,
     mediaDevices: null,
-    detectorFactory: null,
     environment,
+    scannerLoader: async () => ({ default: FakeQrScanner }),
     onDecode: () => {},
-    onError: (message) => errors.push(message)
+    onError: (message) => unsupportedErrors.push(message)
   });
   assert.equal(unsupported.isSupported, false);
   assert.equal(await unsupported.start(), false);
-  assert.match(errors.at(-1), /manual ticket-code entry/i);
+  assert.match(unsupportedErrors[0], /camera access is unavailable/i);
 
-  class InvalidDetector {
-    constructor() {}
-    async detect() {
-      return [{ rawValue: 'not a signed ticket' }];
-    }
-  }
-  errors = [];
-  const invalid = new NativeQrScanner({
+  const missingLibraryErrors = [];
+  const missingLibrary = new NativeQrScanner({
     video,
-    mediaDevices: { getUserMedia: async () => stream },
-    detectorFactory: InvalidDetector,
+    mediaDevices: { getUserMedia: async () => ({}) },
     environment,
+    scannerLoader: async () => { throw new Error('missing module'); },
     onDecode: () => {},
-    onError: (message) => errors.push(message)
+    onError: (message) => missingLibraryErrors.push(message)
   });
-  await invalid.start();
-  await rafCallback();
-  invalid.stop();
-  assert.match(errors[0], /Invalid QR data/i);
+  assert.equal(await missingLibrary.start(), false);
+  assert.match(missingLibraryErrors[0], /missing module/i);
+});
+
+
+
+test('repeated successful sign-in and sign-out cycles do not trigger login throttling', async (t) => {
+  const context = await createApi(t);
+  const email = 'repeat-cycle@example.test';
+  const password = 'repeat login test password';
+  const signup = await request(context.baseUrl, '/api/auth/signup', {
+    method: 'POST',
+    body: { email, password }
+  });
+  assert.equal(signup.status, 201);
+
+  for (let index = 0; index < 6; index += 1) {
+    const login = await request(context.baseUrl, '/api/auth/login', {
+      method: 'POST',
+      body: { email, password, role: 'attendee' }
+    });
+    assert.equal(login.status, 200, `successful login cycle ${index + 1} must not be blocked`);
+    const { token } = await login.json();
+    const logout = await request(context.baseUrl, '/api/auth/logout', {
+      method: 'POST',
+      token
+    });
+    assert.equal(logout.status, 200, `logout cycle ${index + 1} must succeed`);
+  }
 });

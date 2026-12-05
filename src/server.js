@@ -16,6 +16,7 @@ import { WaitlistService } from './services/waitlistService.js';
 import { SeatService } from './services/seatService.js';
 import { MaintenanceJob } from './jobs/maintenance.js';
 import { OperationLock } from './lib/operationLock.js';
+import { seedDemoEvents as seedDemoEventCatalog } from './seed/demoEvents.js';
 
 export function createApplicationOptions({
   jwtSecret = config.jwtSecret,
@@ -93,7 +94,7 @@ export function createApplicationOptions({
   };
 }
 
-export function startServer({
+export async function startServer({
   port = config.port,
   host = config.host,
   logger = console.log,
@@ -105,15 +106,16 @@ export function startServer({
   secureCookies = config.secureCookies,
   authDatabasePath = config.authDatabasePath,
   bookingHoldMs = config.bookingHoldMs,
-  waitlistOfferMs = config.waitlistOfferMs
+  waitlistOfferMs = config.waitlistOfferMs,
+  seedDemoEvents = false
 } = {}) {
   if (!Number.isInteger(port) || port < 0 || port > 65535) {
-    return Promise.reject(new RangeError('Server port must be an integer from 0 to 65535.'));
+    throw new RangeError('Server port must be an integer from 0 to 65535.');
   }
   if (!isLoopbackHost(host)) {
-    return Promise.reject(new Error(
+    throw new Error(
       'The in-memory Build 7 server must bind to localhost. Use an HTTPS reverse proxy for remote access.'
-    ));
+    );
   }
 
   let resolvedAppOptions;
@@ -136,7 +138,22 @@ export function startServer({
       secureCookies: resolvedSecureCookies
     };
   } catch (error) {
-    return Promise.reject(error);
+    throw error;
+  }
+
+  if (seedDemoEvents) {
+    try {
+      const result = await seedDemoEventCatalog(
+        resolvedAppOptions.eventService,
+        resolvedAppOptions.repository
+      );
+      if (result.seeded) {
+        logger(`Seeded ${result.count} published demo events.`);
+      }
+    } catch (error) {
+      resolvedAppOptions.repository?.close();
+      throw error;
+    }
   }
 
   const server = createHttpServer(resolvedAppOptions);
@@ -171,7 +188,7 @@ export function startServer({
           clearInterval(maintenanceTimer);
         });
       }
-      logger(`Build 4 HTTP server listening on http://${displayHost}:${address.port}`);
+     logger(`Gather server listening on http://${displayHost}:${address.port}`);
       resolveServer(server);
     });
     server.once('close', () => {
@@ -197,7 +214,7 @@ const isDirectExecution = process.argv[1] &&
   fileURLToPath(import.meta.url) === resolve(process.argv[1]);
 
 if (isDirectExecution) {
-  startServer().catch((error) => {
+  startServer({ seedDemoEvents: true }).catch((error) => {
     console.error(`Unable to start HTTP server: ${error.message}`);
     process.exitCode = 1;
   });
