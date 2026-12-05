@@ -8,3 +8,6 @@ dist-ssr/
 !.env.example
 /ticketing-data.json
 /data/build7-auth.sqlite*
+
+# Local VS Code workspace settings
+.vscode/
